@@ -159,6 +159,7 @@ struct OnboardingPage: Identifiable, Sendable {
         var pages = features
         #if !APP_STORE
         pages.append(agents)
+        pages.append(efficiency)
         #endif
         pages.append(appearance)
         return pages
@@ -174,6 +175,19 @@ struct OnboardingPage: Identifiable, Sendable {
         zoom: 0.7,
         focus: .device(.top),
         controls: .agents
+    )
+
+    /// Follows the agents page: the same agents, now reviewing your code. The
+    /// shot is a real rating of the demo's Strands shader, its suggestions
+    /// open, so the page shows what a rating gives you rather than describing it.
+    static let efficiency = OnboardingPage(
+        id: "efficiency",
+        title: "Rate Your Snippets",
+        subtitle: "Your agent scores a snippet's efficiency and suggests\nfixes you can save as a config in one click.",
+        windowImage: "OnboardingEfficiency",
+        panelImage: nil,
+        zoom: 1.8,
+        focus: .window(CGPoint(x: 756, y: 420))
     )
     #endif
 
@@ -253,11 +267,11 @@ struct OnboardingPage: Identifiable, Sendable {
             windowClip: OnboardingClip(
                 name: "OnboardingPreview",
                 fileExtension: "mp4",
-                frame: CGRect(x: 340.5, y: 369, width: 775, height: 240)
+                frame: CGRect(x: 116, y: 347, width: 984, height: 243)
             ),
             panelImage: nil,
-            zoom: 1.55,
-            focus: .window(CGPoint(x: 913, y: 603))
+            zoom: 1.45,
+            focus: .window(CGPoint(x: 756, y: 573))
         ),
         // The same snippet as "previews", scrolled down to its parameters, so
         // the page turn reads as one preview opening up its controls.
@@ -269,11 +283,11 @@ struct OnboardingPage: Identifiable, Sendable {
             windowClip: OnboardingClip(
                 name: "OnboardingParameters",
                 fileExtension: "mp4",
-                frame: CGRect(x: 325, y: 108, width: 810, height: 572)
+                frame: CGRect(x: 110, y: 160, width: 996, height: 538)
             ),
             panelImage: nil,
-            zoom: 1.5,
-            focus: .window(CGPoint(x: 1174, y: 582))
+            zoom: 1.35,
+            focus: .window(CGPoint(x: 756, y: 534))
         ),
         OnboardingPage(
             id: "quick-copy",
