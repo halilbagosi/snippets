@@ -32,6 +32,29 @@ enum DSSheet {
         RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
     }
 
+    /// A bar along the card's top edge: the card's corners on top, square
+    /// where it meets the content.
+    static var headerBarShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: cornerRadius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: cornerRadius,
+            style: .continuous
+        )
+    }
+
+    /// A bar along the card's bottom edge, the header bar's mirror image.
+    static var footerBarShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: cornerRadius,
+            bottomTrailingRadius: cornerRadius,
+            topTrailingRadius: 0,
+            style: .continuous
+        )
+    }
+
     /// A radius concentric with a circle of `diameter` set `padding` in from
     /// the container's edges.
     static func concentricRadius(padding: CGFloat, around diameter: CGFloat) -> CGFloat {
@@ -163,33 +186,14 @@ private struct DSSheetCardModifier: ViewModifier {
 /// it, the way it does under a window's toolbar in System Settings; the bar
 /// spans the card's top edge, so its corners are the card's.
 private struct DSSheetHeaderBarModifier: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-
     func body(content: Content) -> some View {
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: DSSheet.cornerRadius,
-            bottomLeadingRadius: 0,
-            bottomTrailingRadius: 0,
-            topTrailingRadius: DSSheet.cornerRadius,
-            style: .continuous
-        )
         content
             // Buttons sit as far from the bar's bottom as from its top.
             .padding(.bottom, DSSheet.buttonInset)
             .frame(maxWidth: .infinity)
-            // The gallery top bar's recipe (`liquidGlassBar`): glass with a
-            // darker tint and a system separator, so the bar is as opaque as
-            // that one and the sheets read as the same chrome.
-            .background {
-                Color.clear
-                    .glassEffect(.regular.tint(DSGlassBarModifier.tint(isDark: colorScheme == .dark)), in: shape)
-                    .overlay(alignment: .bottom) {
-                        Rectangle()
-                            .fill(Color(nsColor: .separatorColor))
-                            .frame(height: 1)
-                    }
-                    .allowsHitTesting(false)
-            }
+            // The gallery's bars' glass (`liquidGlassBar`), so the sheets'
+            // bars are the same chrome as the window's.
+            .liquidGlassBar(divider: .bottom, in: DSSheet.headerBarShape)
     }
 }
 
@@ -226,23 +230,52 @@ private struct DSSheetScrollHeaderModifier<Header: View>: ViewModifier {
     }
 }
 
+/// `DSSheetScrollHeaderModifier`'s counterpart on the card's bottom edge: a
+/// bar the content scrolls on under, as it does under the top one. The bar
+/// draws its own glass (`liquidGlassBar(divider: .top, in:
+/// DSSheet.footerBarShape)`).
+private struct DSSheetScrollFooterModifier<Footer: View>: ViewModifier {
+    let footer: Footer
+    @State private var barHeight: CGFloat = 30
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.dsSheetFooterHeight, barHeight)
+            .contentMargins(.bottom, barHeight, for: .scrollIndicators)
+            .overlay(alignment: .bottom) {
+                footer
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        barHeight = height
+                    }
+            }
+    }
+}
+
 extension EnvironmentValues {
     /// Height of the sheet header bar floating over the scroll view.
     @Entry var dsSheetBarHeight: CGFloat = 0
+    /// Height of the sheet footer bar floating over the scroll view.
+    @Entry var dsSheetFooterHeight: CGFloat = 0
 }
 
 private struct DSSheetBarInsetModifier: ViewModifier {
     @Environment(\.dsSheetBarHeight) private var barHeight
+    @Environment(\.dsSheetFooterHeight) private var footerHeight
 
     func body(content: Content) -> some View {
-        content.padding(.top, barHeight)
+        content
+            .padding(.top, barHeight)
+            .padding(.bottom, footerHeight)
     }
 }
 
 extension View {
-    /// Starts a sheet's scroll content below its floating header bar. Apply
-    /// to the content inside the `ScrollView` that `dsSheetScrollHeader`
-    /// decorates.
+    /// Starts a sheet's scroll content below its floating header bar and
+    /// ends it above its footer bar. Apply to the content inside the
+    /// `ScrollView` that `dsSheetScrollHeader` / `dsSheetScrollFooter`
+    /// decorate.
     func dsSheetBarInset() -> some View {
         modifier(DSSheetBarInsetModifier())
     }
@@ -251,6 +284,12 @@ extension View {
     /// view; the content scrolls up under the glass.
     func dsSheetScrollHeader<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
         modifier(DSSheetScrollHeaderModifier(header: header()))
+    }
+
+    /// Floats a sheet's footer bar (which draws its own glass) over this
+    /// scroll view; the content scrolls on under it.
+    func dsSheetScrollFooter<Footer: View>(@ViewBuilder _ footer: () -> Footer) -> some View {
+        modifier(DSSheetScrollFooterModifier(footer: footer()))
     }
 
     /// Card chrome for a floating sheet: thin material, rim and shadow in the

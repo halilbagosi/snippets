@@ -178,58 +178,105 @@ public struct DSGlassWellModifier<S: Shape>: ViewModifier {
 /// Mirrors how Xcode and Finder render their bars: the same glass material as
 /// the rest of the chrome, but with a subtle darker tint so the strip reads as
 /// window chrome rather than content, separated by a hairline system divider.
-public struct DSGlassBarModifier: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-
-    public enum DividerEdge {
-        case top
-        case bottom
-    }
+public struct DSGlassBarModifier<S: Shape>: ViewModifier {
+    public typealias DividerEdge = DSGlassBar.DividerEdge
 
     public let dividerEdge: DividerEdge?
+    public let shape: S
 
-    public init(dividerEdge: DividerEdge? = nil) {
+    public init(dividerEdge: DividerEdge? = nil, shape: S) {
         self.dividerEdge = dividerEdge
+        self.shape = shape
     }
 
     public func body(content: Content) -> some View {
         content
             .background {
-                barSurface
+                DSGlassBarSurface(shape: shape, dividerEdge: dividerEdge)
                     .ignoresSafeArea()
             }
     }
+}
 
-    @ViewBuilder
-    private var barSurface: some View {
-        Rectangle()
-            .fill(.clear)
-            .glassEffect(.regular.tint(barTint), in: Rectangle())
-            .overlay(alignment: dividerEdge == .top ? .top : .bottom) {
+extension DSGlassBarModifier where S == Rectangle {
+    public init(dividerEdge: DividerEdge? = nil) {
+        self.init(dividerEdge: dividerEdge, shape: Rectangle())
+    }
+}
+
+/// What every chrome bar shares.
+public enum DSGlassBar {
+    /// Which edge of the bar faces the content, and gets the separator.
+    public enum DividerEdge {
+        case top
+        case bottom
+    }
+
+    /// Darker tint, similar to the bottom bar in Xcode or the path bar in
+    /// Finder.
+    public static func tint(isDark: Bool) -> SwiftUI.Color {
+        .black.opacity(isDark ? 0.34 : 0.08)
+    }
+
+    /// The height the bar's glass is laid out at, at least.
+    ///
+    /// Liquid Glass thickens with its size: a tall pane frosts nearly opaque
+    /// while a thin strip stays clear enough for the content under it to show
+    /// through as coloured smudges. The gallery's top bar is tall, its status
+    /// bar is one line, so with the same recipe the two read as different
+    /// materials. Every bar's glass is therefore laid out this tall, running
+    /// on past the bar's outer edge, and clipped back to the bar — so a
+    /// one-line strip frosts exactly like the top bar.
+    static let minimumGlassHeight: CGFloat = 400
+}
+
+/// The glass behind a chrome bar: the tinted material at the top bar's
+/// density (see `DSGlassBar.minimumGlassHeight`), clipped to `shape`, with a
+/// hairline separator on its inner edge.
+public struct DSGlassBarSurface<S: Shape>: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let shape: S
+    let dividerEdge: DSGlassBar.DividerEdge?
+
+    public init(shape: S, dividerEdge: DSGlassBar.DividerEdge?) {
+        self.shape = shape
+        self.dividerEdge = dividerEdge
+    }
+
+    public var body: some View {
+        // The glass is pinned to the bar's inner edge (the divider's) and
+        // grows outward, past the window or card edge, where it is clipped.
+        let inner: Alignment = dividerEdge == .top ? .top : .bottom
+        Color.clear
+            .overlay(alignment: inner) {
+                Rectangle()
+                    .fill(.clear)
+                    .glassEffect(.regular.tint(DSGlassBar.tint(isDark: colorScheme == .dark)), in: Rectangle())
+                    .frame(minHeight: DSGlassBar.minimumGlassHeight)
+            }
+            .clipShape(shape)
+            .overlay(alignment: inner) {
                 if dividerEdge != nil {
                     Rectangle()
                         .fill(Color(nsColor: .separatorColor))
                         .frame(height: 1)
                 }
             }
-    }
-
-    /// Darker tint, similar to the bottom bar in Xcode or the path bar in Finder.
-    private var barTint: SwiftUI.Color {
-        Self.tint(isDark: colorScheme == .dark)
-    }
-
-    /// The bar's glass tint — shared with the sheet header bars, so they read
-    /// as the same chrome as the gallery's top bar.
-    public static func tint(isDark: Bool) -> SwiftUI.Color {
-        .black.opacity(isDark ? 0.34 : 0.08)
+            .allowsHitTesting(false)
     }
 }
 
 public extension View {
     /// Darker-tinted Liquid Glass chrome bar (Xcode/Finder-style strip).
-    func liquidGlassBar(divider edge: DSGlassBarModifier.DividerEdge? = nil) -> some View {
+    func liquidGlassBar(divider edge: DSGlassBar.DividerEdge? = nil) -> some View {
         modifier(DSGlassBarModifier(dividerEdge: edge))
+    }
+
+    /// The chrome bar's glass in `shape` — for a bar on a card's edge, whose
+    /// outer corners are the card's.
+    func liquidGlassBar<S: Shape>(divider edge: DSGlassBar.DividerEdge? = nil, in shape: S) -> some View {
+        modifier(DSGlassBarModifier(dividerEdge: edge, shape: shape))
     }
 
     /// Liquid Glass panel for live content — material strictly behind, only a

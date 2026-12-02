@@ -57,35 +57,30 @@ struct SnippetEditorView: View {
     private var lineCount: Int { viewModel.lineCount }
 
     var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        titleSection
-                        descriptionSection
-                        languageSection
-                        collectionsSection
-                        connectionsSection
-                        codeSection
-                        mediaSection
-                    }
-                    .padding(.horizontal, DSSheet.contentInset)
-                    .padding(.top, 14)
-                    .dsSheetBarInset()
-                    .padding(.bottom, DSSheet.contentInset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                // Keep the scroller on the straight part of the card's edge.
-                .contentMargins(.bottom, DSSheet.cornerRadius / 2, for: .scrollIndicators)
-                .contentMargins(.trailing, 3, for: .scrollIndicators)
-                // The header is a Liquid Glass bar the content scrolls up
-                // under, as under a window toolbar. (See `dsSheetScrollHeader`.)
-                .dsSheetScrollHeader {
-                    editorChrome
-                }
-
-                editorStatusBar
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                titleSection
+                descriptionSection
+                languageSection
+                collectionsSection
+                connectionsSection
+                codeSection
+                mediaSection
             }
+            .padding(.horizontal, DSSheet.contentInset)
+            .padding(.top, 14)
+            .padding(.bottom, DSSheet.contentInset)
+            .dsSheetBarInset()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentMargins(.trailing, 3, for: .scrollIndicators)
+        // Both bars are Liquid Glass the content scrolls under, as under a
+        // window's toolbar and status bar. (See `dsSheetScrollHeader`.)
+        .dsSheetScrollFooter {
+            editorStatusBar
+        }
+        .dsSheetScrollHeader {
+            editorChrome
         }
         .frame(minWidth: 640, minHeight: 480)
         .onAppear {
@@ -665,7 +660,7 @@ struct SnippetEditorView: View {
             .init(label: effectiveLanguage.rawValue.lowercased(), tint: Color(hex: effectiveLanguage.accentHex)),
             .init(icon: "paperclip", label: "\(viewModel.mediaItems.count)"),
             .init(icon: "folder", label: "\(viewModel.selectedCollectionIDs.count)")
-        ])
+        ], barShape: AnyShape(DSSheet.footerBarShape))
     }
 
     private func fieldBackground(focused: Bool) -> some View {
