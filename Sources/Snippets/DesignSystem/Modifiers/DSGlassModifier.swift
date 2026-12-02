@@ -228,6 +228,10 @@ public enum DSGlassBar {
     /// on past the bar's outer edge, and clipped back to the bar — so a
     /// one-line strip frosts exactly like the top bar.
     static let minimumGlassHeight: CGFloat = 400
+
+    /// How far the bar's glass runs past the bar on each side, so its edge
+    /// highlight falls outside the clip.
+    static let edgeBleed: CGFloat = 40
 }
 
 /// The glass behind a chrome bar: the tinted material at the top bar's
@@ -253,6 +257,11 @@ public struct DSGlassBarSurface<S: Shape>: View {
                 Rectangle()
                     .fill(.clear)
                     .glassEffect(.regular.tint(DSGlassBar.tint(isDark: colorScheme == .dark)), in: Rectangle())
+                    // Glass rims its shape with a bright edge highlight. Run
+                    // it past the bar on every side so the clip cuts the rim
+                    // off — otherwise it traces the bar's top and sides as a
+                    // pale outline, plainest on light glass.
+                    .padding(-DSGlassBar.edgeBleed)
                     .frame(minHeight: DSGlassBar.minimumGlassHeight)
             }
             .clipShape(shape)
