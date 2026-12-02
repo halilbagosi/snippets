@@ -1806,19 +1806,17 @@ private struct MoveToCollectionCard: View {
             : MoveCollectionTree.searchRows(from: collections, matching: searchText)
     }
 
-    private var titleText: String {
-        itemCount == 1 ? "move 1 item" : "move \(itemCount) items"
-    }
-
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            DSGlassContainer(spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
-                    SectionHeader(titleText)
-                        .padding(.trailing, 34)
+        VStack(spacing: 0) {
+            DSSheetHeader(onClose: onCancel) {
+                Text(titleText)
+                    .font(Sans.font(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.text)
+            }
 
+            DSGlassContainer(spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
                     searchField
-                        .padding(.top, 8)
 
                     ScrollView {
                         VStack(spacing: 0) {
@@ -1843,48 +1841,28 @@ private struct MoveToCollectionCard: View {
                                 }
                             }
                         }
+                        // The list sits `DSSheet.contentInset` in from the
+                        // card's bottom corners, so it takes the concentric
+                        // panel radius.
                         .liquidGlassSurface(
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                            in: DSSheet.panelShape,
                             shadowRadius: 8,
                             shadowY: 4
                         )
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(DSSheet.panelShape)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, 20)
+                .padding(.horizontal, DSSheet.contentInset)
+                .padding(.top, 14)
+                .padding(.bottom, DSSheet.contentInset)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(theme.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
-
-            Button(action: onCancel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(theme.text)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
-                    .liquidGlassSurface(
-                        in: Circle(),
-                        shadowRadius: 12,
-                        shadowY: 6
-                    )
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .padding(.top, 14)
-            .padding(.trailing, 14)
-            .accessibilityLabel("Close")
         }
+        .dsSheetCard()
+    }
+
+    private var titleText: String {
+        itemCount == 1 ? "Move 1 Item" : "Move \(itemCount) Items"
     }
 
     private var searchField: some View {
@@ -1914,10 +1892,10 @@ private struct MoveToCollectionCard: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .frame(height: 32)
         .liquidGlassSurface(
-            in: RoundedRectangle(cornerRadius: 7, style: .continuous),
+            in: Capsule(style: .continuous),
             interactive: true,
             shadowRadius: 6,
             shadowY: 3

@@ -15,5 +15,10 @@ final class AppIntentNavigator {
     /// Set by `NewSnippetIntent` to ask the UI to present the new-snippet editor.
     var pendingNewSnippet = false
 
+    /// Set by File ▸ New Collection (⇧⌘N) to ask the UI to present the
+    /// new-collection editor. The menu is the app-wide way in now that the
+    /// sidebar has no button for it.
+    var pendingNewCollection = false
+
     private init() {}
 }

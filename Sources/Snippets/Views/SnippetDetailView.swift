@@ -359,11 +359,13 @@ struct SnippetDetailView: View {
 
     /// The close and back buttons: 30pt circles (`BackButton.circle` matches)
     /// inset this far from the card's corners.
-    private static let cornerButtonSize: CGFloat = 30
-    private static let cornerButtonInset: CGFloat = 14
+    /// Shared with the new/edit sheets and the move sheet (`DSSheet`), so
+    /// every floating card has the same corner geometry.
+    private static let cornerButtonSize: CGFloat = DSSheet.buttonSize
+    private static let cornerButtonInset: CGFloat = DSSheet.buttonInset
     /// The card's radius, concentric with those corner buttons: the circle's
     /// centre is the corner arc's centre (radius = inset + button radius).
-    static let cardCornerRadius: CGFloat = cornerButtonInset + cornerButtonSize / 2
+    static let cardCornerRadius: CGFloat = DSSheet.cornerRadius
 
     /// Margin around the preview inside the expanded card.
     private static let expandedInset: CGFloat = 12

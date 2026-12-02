@@ -974,9 +974,6 @@ struct ContentView: View {
                 .blur(radius: sidebarSelectionContext == .trash ? 0 : galleryBlurRadius)
                 .saturation(selectedSnippet == nil || sidebarSelectionContext == .trash ? 1.0 : 0.95)
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
-                .toolbar {
-                    sidebarToolbar
-                }
         } detail: {
             if sidebarSelectionContext == .trash {
                 TrashView()
@@ -1145,20 +1142,52 @@ struct ContentView: View {
                                 }
                             )
                             .frame(width: w, height: h)
-                            .background {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(theme.surface)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                                    }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
+                            .dsSheetCard()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(modalTransition)
                         }
                         .zIndex(4)
+                    }
+
+                    if isPresentingCollectionEditor {
+                        // Shown like the new-snippet sheet — not as a system
+                        // sheet — so it gets the same card: thin material, and
+                        // corners concentric with its round corner buttons.
+                        Color.black
+                            .opacity(colorScheme == .dark ? 0.34 : 0.22)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                // A stray click must not throw away a named
+                                // draft; an untouched new collection just closes.
+                                if editingCollection == nil,
+                                   collectionDraftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    cancelCollectionEditor()
+                                }
+                            }
+                            .transition(.opacity)
+                            .zIndex(5)
+
+                        GeometryReader { proxy in
+                            CollectionEditorSheet(
+                                collectionName: $collectionDraftName,
+                                collectionColor: $collectionDraftColor,
+                                collectionColorDark: $collectionDraftColorDark,
+                                collectionIconName: $collectionDraftIconName,
+                                selectedSnippetIDs: $collectionDraftSnippetIDs,
+                                parentCollectionID: $collectionDraftParentID,
+                                isSubcollection: $isSubcollectionDraft,
+                                editingCollection: $editingCollection,
+                                snippets: snippets,
+                                collections: collections,
+                                onCancel: { cancelCollectionEditor() },
+                                onSave: { commitCollectionEditor() }
+                            )
+                            .frame(width: 480, height: min(640, max(proxy.size.height - 40, 420)))
+                            .dsSheetCard()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .transition(modalTransition)
+                        }
+                        .zIndex(6)
                     }
 
                 }
@@ -1240,6 +1269,11 @@ struct ContentView: View {
             guard isPending else { return }
             presentNewSnippetFromIntent()
         }
+        .onChange(of: navigator.pendingNewCollection) { _, isPending in
+            guard isPending else { return }
+            navigator.pendingNewCollection = false
+            beginCreateCollection()
+        }
         .onChange(of: CaptureDraft.shared.pending) { _, candidate in
             guard let candidate else { return }
             presentCapturedDraft(candidate)
@@ -1248,22 +1282,6 @@ struct ContentView: View {
             SnippetEditorView(mode: .edit(snippet), availableCollections: collections, availableSnippets: snippets) { _ in
                 saveOrToast(modelContext)
             }
-        }
-        .sheet(isPresented: $isPresentingCollectionEditor) {
-            CollectionEditorSheet(
-                collectionName: $collectionDraftName,
-                collectionColor: $collectionDraftColor,
-                collectionColorDark: $collectionDraftColorDark,
-                collectionIconName: $collectionDraftIconName,
-                selectedSnippetIDs: $collectionDraftSnippetIDs,
-                parentCollectionID: $collectionDraftParentID,
-                isSubcollection: $isSubcollectionDraft,
-                editingCollection: $editingCollection,
-                snippets: snippets,
-                collections: collections,
-                onCancel: { isPresentingCollectionEditor = false },
-                onSave: { commitCollectionEditor() }
-            )
         }
         .confirmationDialog(
             "Delete this snippet?",
@@ -1503,23 +1521,6 @@ struct ContentView: View {
             .persistentModelID
     }
 
-    // The sidebar toggle is provided by the system (NavigationSplitView), so it
-    // automatically gets the native Liquid Glass toolbar treatment. Attaching
-    // this to the sidebar column groups the button with the system toggle,
-    // with the same native glass styling.
-    @ToolbarContentBuilder
-    private var sidebarToolbar: some ToolbarContent {
-        ToolbarItem(placement: .automatic) {
-            Button {
-                beginCreateCollection()
-            } label: {
-                Label("New Collection", systemImage: "folder.badge.plus")
-            }
-            .help("New Collection")
-            .keyboardShortcut("n", modifiers: [.command, .shift])
-        }
-    }
-
     private var sidebar: some View {
         modernSidebar
     }
@@ -1757,7 +1758,9 @@ struct ContentView: View {
         collectionDraftSnippetIDs = []
         collectionDraftParentID = nil
         isSubcollectionDraft = false
-        isPresentingCollectionEditor = true
+        withAnimation(DSToken.Motion.overlay) {
+            isPresentingCollectionEditor = true
+        }
     }
 
     private func beginEditCollection(_ collection: SnippetCollection) {
@@ -1769,24 +1772,27 @@ struct ContentView: View {
         collectionDraftSnippetIDs = Set(collection.snippets.map(\.persistentModelID))
         collectionDraftParentID = collection.parent?.persistentModelID
         isSubcollectionDraft = collection.parent != nil
-        isPresentingCollectionEditor = true
+        withAnimation(DSToken.Motion.overlay) {
+            isPresentingCollectionEditor = true
+        }
     }
 
-    private func resetCollectionDraft() {
-        collectionDraftName = ""
-        collectionDraftColor = Color(hex: SnippetCollection.defaultColorHex) ?? theme.accent
-        collectionDraftColorDark = nil
-        collectionDraftIconName = SnippetCollection.defaultIconName
-        collectionDraftSnippetIDs = []
-        collectionDraftParentID = nil
-        isSubcollectionDraft = false
+    private func cancelCollectionEditor() {
+        withAnimation(DSToken.Motion.overlay) {
+            isPresentingCollectionEditor = false
+        }
     }
 
     private func commitCollectionEditor() {
         let trimmed = collectionDraftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only the dismissal animates: the store changes below stay out of
+        // the transaction, so the gallery reflows on its own terms. The draft
+        // is left as it was, so the card doesn't blank out as it leaves; the
+        // next begin… call fills it in again.
         defer {
-            resetCollectionDraft()
-            isPresentingCollectionEditor = false
+            withAnimation(DSToken.Motion.overlay) {
+                isPresentingCollectionEditor = false
+            }
         }
         guard !trimmed.isEmpty else { return }
         let colorHex = collectionDraftColor.hexString(fallback: SnippetCollection.defaultColorHex)
