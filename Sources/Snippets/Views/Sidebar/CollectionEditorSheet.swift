@@ -5,7 +5,7 @@ struct CollectionEditorSheet: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var title: String {
-        editingCollection == nil ? "New collection" : "Edit collection"
+        editingCollection == nil ? "New Collection" : "Edit Collection"
     }
 
     private struct SymbolSection: Identifiable {
@@ -36,6 +36,7 @@ struct CollectionEditorSheet: View {
 
     @State private var symbolSearch: String = ""
     @State private var isSnippetPickerExpanded: Bool = false
+    @FocusState private var isNameFocused: Bool
 
     private let palette: [ColorChoice] = [
         .init(name: "Red", hex: "#DC2626"),
@@ -283,11 +284,9 @@ struct CollectionEditorSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            editorHeader
-
             ScrollView {
-                DSGlassContainer(spacing: 20) {
-                    VStack(alignment: .leading, spacing: 20) {
+                DSGlassContainer(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 16) {
                         glassPreviewHeader
                         glassColorStrip
 
@@ -298,86 +297,78 @@ struct CollectionEditorSheet: View {
                         glassSymbolBrowser
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 24)
-                .padding(.bottom, 32)
+                .padding(.horizontal, DSSheet.contentInset)
+                .padding(.top, 12)
+                .dsSheetBarInset()
+                .padding(.bottom, DSSheet.contentInset)
+            }
+            // Keep the scroller on the straight part of the card's edge.
+            .contentMargins(.bottom, DSSheet.cornerRadius / 2, for: .scrollIndicators)
+            .contentMargins(.trailing, 3, for: .scrollIndicators)
+            // The header is a Liquid Glass bar the content scrolls up under,
+            // as under a window toolbar.
+            .dsSheetScrollHeader {
+                editorHeader
             }
         }
-        .background {
-            ZStack {
-                Color.clear.ignoresSafeArea()
-                DotGridBackground(gradientPalette: [activeColor], lightModeStrength: 0.5)
-                    .opacity(colorScheme == .dark ? 0.12 : 0.10)
-                    .ignoresSafeArea()
+        .onAppear {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(50))
+                // Only a new collection starts in its name: focusing an
+                // existing name selects it, and AppKit scrolls that selection
+                // up under the floating header bar.
+                if editingCollection == nil { isNameFocused = true }
             }
         }
-        .frame(width: 480, height: 640)
+    }
+
+    // MARK: - Shapes
+
+    /// Height of a collapsed section row (subcollection, snippets): its
+    /// 22pt content plus `pillRowPadding` above and below.
+    private static let pillRowContentHeight: CGFloat = 22
+    private static let pillRowPadding: CGFloat = 12
+    /// Sections are pills: collapsed, a section is exactly a capsule. Opened,
+    /// it keeps that same corner, so it grows from the pill rather than
+    /// turning into a stadium.
+    private static var pillShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: pillRowContentHeight / 2 + pillRowPadding, style: .continuous)
+    }
+
+    /// The symbol browser's icons are 34pt circles, `symbolPadding` in from
+    /// its edges; its corners are concentric with them.
+    private static let symbolButtonSize: CGFloat = 34
+    private static let symbolPadding: CGFloat = 12
+    private static var symbolBrowserShape: RoundedRectangle {
+        RoundedRectangle(
+            cornerRadius: DSSheet.concentricRadius(padding: symbolPadding, around: symbolButtonSize),
+            style: .continuous
+        )
     }
 
     // MARK: - Liquid Glass Header
 
     private var editorHeader: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 8) {
+        DSSheetHeader(onClose: onCancel, closeLabel: "Cancel") {
+            HStack(spacing: 7) {
                 Image(systemName: previewIconName)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(activeColor)
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(theme.text)
+                Text(trimmedName.isEmpty ? title : trimmedName)
+                    .font(Sans.font(size: 14, weight: .semibold))
+                    .foregroundStyle(trimmedName.isEmpty ? theme.textMuted : theme.text)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                tint: activeColor.opacity(0.1),
-                shadowRadius: 4,
-                shadowY: 2
+        } confirm: {
+            DSSheetCornerButton(
+                systemImage: "checkmark",
+                tint: canSave ? activeColor : nil,
+                isDimmed: !canSave,
+                accessibilityLabel: editingCollection == nil ? "Create collection" : "Save collection",
+                action: onSave
             )
-
-            Spacer(minLength: 8)
-
-            Button(action: onCancel) {
-                Text("Cancel")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(theme.textMuted)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-            }
-            .buttonStyle(.plain)
-            .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                interactive: true,
-                shadowRadius: 4,
-                shadowY: 2
-            )
-            .keyboardShortcut(.cancelAction)
-
-            Button(action: onSave) {
-                Text("Save")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(canSave ? .white : theme.textFaint)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(canSave ? activeColor : Color.clear)
-                    }
-            }
-            .buttonStyle(.plain)
             .disabled(!canSave)
-            .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                tint: canSave ? activeColor.opacity(0.2) : nil,
-                interactive: true,
-                shadowRadius: 4,
-                shadowY: 2
-            )
             .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
     }
 
     // MARK: - Liquid Glass Preview Header
@@ -428,18 +419,18 @@ struct CollectionEditorSheet: View {
 
             TextField("Collection name", text: $collectionName)
                 .textFieldStyle(.plain)
+                .focused($isNameFocused)
                 .multilineTextAlignment(.center)
                 .font(.system(size: 22, weight: .bold, design: .rounded))
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .background {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(.white.opacity(colorScheme == .dark ? 0.12 : 0.3), lineWidth: 1)
-                        }
-                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .liquidGlassSurface(
+                    in: Capsule(style: .continuous),
+                    tint: activeColor.opacity(0.08),
+                    borderOpacity: isNameFocused ? 0.5 : nil,
+                    shadowRadius: 8,
+                    shadowY: 4
+                )
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
@@ -549,12 +540,14 @@ struct CollectionEditorSheet: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            // As tall as a symbol button, so this capsule's ends are
+            // concentric with the container's corners just as the icons are.
+            .frame(height: Self.symbolButtonSize)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Capsule(style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        Capsule(style: .continuous)
                             .stroke(.white.opacity(colorScheme == .dark ? 0.08 : 0.2), lineWidth: 1)
                     }
             }
@@ -563,11 +556,12 @@ struct CollectionEditorSheet: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(section.title)
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .padding(.leading, 6)
                         .foregroundStyle(.secondary)
                         .textCase(.uppercase)
                         .tracking(0.5)
 
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 32, maximum: 40), spacing: 8)], spacing: 8) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.symbolButtonSize, maximum: 40), spacing: 8)], spacing: 8) {
                         ForEach(section.symbols, id: \.self) { symbolName in
                             glassSymbolButton(symbolName)
                         }
@@ -583,9 +577,9 @@ struct CollectionEditorSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 60)
             }
         }
-        .padding(DSToken.Spacing.md)
+        .padding(Self.symbolPadding)
         .liquidGlassSurface(
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
+            in: Self.symbolBrowserShape,
             shadowRadius: 12,
             shadowY: 6
         )
@@ -622,7 +616,7 @@ struct CollectionEditorSheet: View {
                 .font(.system(size: 14, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(isSelected ? .white : .secondary)
-                .frame(width: 34, height: 34)
+                .frame(width: Self.symbolButtonSize, height: Self.symbolButtonSize)
                 .background {
                     ZStack {
                         Circle()
@@ -668,6 +662,7 @@ struct CollectionEditorSheet: View {
                     .toggleStyle(.switch)
                     .tint(activeColor)
             }
+            .frame(height: Self.pillRowContentHeight)
 
             if isSubcollection {
                 HStack {
@@ -690,9 +685,10 @@ struct CollectionEditorSheet: View {
                 .transition(.opacity)
             }
         }
-        .padding(DSToken.Spacing.md)
+        .padding(.horizontal, 18)
+        .padding(.vertical, Self.pillRowPadding)
         .liquidGlassSurface(
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            in: Self.pillShape,
             shadowRadius: 8,
             shadowY: 4
         )
@@ -754,6 +750,7 @@ struct CollectionEditorSheet: View {
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isSnippetPickerExpanded ? 90 : 0))
                 }
+                .frame(height: Self.pillRowContentHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -773,14 +770,15 @@ struct CollectionEditorSheet: View {
                             glassSnippetToggleRow(stack.entry, connectedCount: stack.entry.connectedClosure.count)
                         }
                     }
-                    .padding(.top, 16)
+                    .padding(.top, 12)
                     .transition(.opacity)
                 }
             }
         }
-        .padding(DSToken.Spacing.md)
+        .padding(.horizontal, 18)
+        .padding(.vertical, Self.pillRowPadding)
         .liquidGlassSurface(
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            in: Self.pillShape,
             shadowRadius: 8,
             shadowY: 4
         )
@@ -860,7 +858,7 @@ struct CollectionEditorSheet: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Capsule(style: .continuous)
                     .fill(isSelected ? activeColor.opacity(colorScheme == .dark ? 0.12 : 0.08) : Color.clear)
             }
             .contentShape(Rectangle())

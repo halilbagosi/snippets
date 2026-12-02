@@ -1806,85 +1806,65 @@ private struct MoveToCollectionCard: View {
             : MoveCollectionTree.searchRows(from: collections, matching: searchText)
     }
 
-    private var titleText: String {
-        itemCount == 1 ? "move 1 item" : "move \(itemCount) items"
-    }
-
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            DSGlassContainer(spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
-                    SectionHeader(titleText)
-                        .padding(.trailing, 34)
-
-                    searchField
-                        .padding(.top, 8)
-
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            if showLibraryOption {
-                                libraryRow
-                                if !rows.isEmpty {
-                                    divider
-                                }
-                            }
-
-                            if rows.isEmpty {
-                                Text("no matching collections")
-                                    .font(Mono.font(size: 11, weight: .semibold))
-                                    .foregroundStyle(theme.textMuted)
-                                    .frame(maxWidth: .infinity, minHeight: 60)
-                            } else {
-                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                    collectionRow(row)
-                                    if index < rows.count - 1 {
-                                        divider
-                                    }
-                                }
-                            }
-                        }
-                        .liquidGlassSurface(
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
-                            shadowRadius: 8,
-                            shadowY: 4
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        ScrollView {
+            VStack(spacing: 0) {
+                if showLibraryOption {
+                    libraryRow
+                    if !rows.isEmpty {
+                        divider
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, 20)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(theme.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
 
-            Button(action: onCancel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(theme.text)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
-                    .liquidGlassSurface(
-                        in: Circle(),
-                        shadowRadius: 12,
-                        shadowY: 6
-                    )
+                if rows.isEmpty {
+                    Text("no matching collections")
+                        .font(Mono.font(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.textMuted)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        collectionRow(row)
+                        if index < rows.count - 1 {
+                            divider
+                        }
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .padding(.top, 14)
-            .padding(.trailing, 14)
-            .accessibilityLabel("Close")
+            // The list sits `DSSheet.contentInset` in from the card's
+            // bottom corners, so it takes the concentric panel radius.
+            .liquidGlassSurface(
+                in: DSSheet.panelShape,
+                shadowRadius: 8,
+                shadowY: 4
+            )
+            .clipShape(DSSheet.panelShape)
+            .padding(.horizontal, DSSheet.contentInset)
+            .padding(.top, 8)
+            .dsSheetBarInset()
+            .padding(.bottom, DSSheet.contentInset)
         }
+        // Keep the scroller on the straight part of the card's edge.
+        .contentMargins(.bottom, DSSheet.cornerRadius / 2, for: .scrollIndicators)
+        .contentMargins(.trailing, 3, for: .scrollIndicators)
+        // Header and filter sit on a Liquid Glass bar the list scrolls up
+        // under, as under a window toolbar. (See `dsSheetScrollHeader`.)
+        .dsSheetScrollHeader {
+            VStack(spacing: 12) {
+                DSSheetHeader(onClose: onCancel) {
+                    Text(titleText)
+                        .font(Sans.font(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.text)
+                }
+                searchField
+                    .padding(.horizontal, DSSheet.contentInset)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .dsSheetCard()
+    }
+
+    private var titleText: String {
+        itemCount == 1 ? "Move 1 Item" : "Move \(itemCount) Items"
     }
 
     private var searchField: some View {
@@ -1914,10 +1894,10 @@ private struct MoveToCollectionCard: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .frame(height: 32)
         .liquidGlassSurface(
-            in: RoundedRectangle(cornerRadius: 7, style: .continuous),
+            in: Capsule(style: .continuous),
             interactive: true,
             shadowRadius: 6,
             shadowY: 3
