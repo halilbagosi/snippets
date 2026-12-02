@@ -61,6 +61,7 @@ struct AppearanceView: View {
                 behaviorCard
                 #if !APP_STORE
                 agentsCard
+                efficiencyCard
                 updatesCard
                 #endif
                 #if DEBUG
@@ -310,6 +311,28 @@ struct AppearanceView: View {
 
                 Spacer(minLength: 0)
             }
+        }
+    }
+
+    /// Efficiency rating has its own switch: it needs the agent's CLI, not the
+    /// MCP server above.
+    private var efficiencyCard: some View {
+        @Bindable var settings = EfficiencyRatingCenter.shared.settings
+
+        return glassCard {
+            sectionLabel("Efficiency Rating")
+
+            behaviorRow(
+                icon: "gauge.with.dots.needle.50percent",
+                title: "Rate Snippet Efficiency",
+                caption: "Shows a button in a snippet's detail view that has your agent score its efficiency and suggest fixes. Sends the code to the agent's provider.",
+                isOn: $settings.enabled
+            )
+
+            Divider().opacity(0.5)
+
+            EfficiencyRatingSettings(settings: settings)
+                .disabled(!settings.enabled)
         }
     }
     #endif
@@ -573,6 +596,7 @@ extension AgentClient {
         case .claudeCode: Image("AgentLogoClaude")
         case .codex: Image("AgentLogoOpenAI")
         case .vsCode: Image("AgentLogoCopilot")
+        case .gemini: Image(systemName: "sparkle")
         case .other: Image(systemName: "ellipsis.curlybraces")
         }
     }
@@ -583,6 +607,7 @@ extension AgentClient {
         case .claudeCode: Color(red: 0.851, green: 0.467, blue: 0.341)   // Claude's #D97757
         case .codex: .primary                                              // OpenAI's black / white
         case .vsCode: Color(red: 0.0, green: 0.478, blue: 0.8)             // VS Code's #007ACC
+        case .gemini: Color(red: 0.259, green: 0.522, blue: 0.957)         // Google blue #4285F4
         case .other: .secondary
         }
     }
