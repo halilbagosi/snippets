@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct DotGridBackground: View {
@@ -21,8 +22,12 @@ struct DotGridBackground: View {
         let isPaused = !isVisible || scenePhase != .active
 
         ZStack {
-            if focusedMode && colorScheme == .light {
-                theme.canvas.blended(with: .black, ratio: 0.03)
+            if focusedMode {
+                // Focused mode trades the solid canvas for a blur of the
+                // desktop behind the window. SwiftUI materials only blur
+                // the window's own content, so this needs AppKit's
+                // behind-window blending.
+                BehindWindowBlur()
             } else {
                 theme.canvas
             }
@@ -31,14 +36,17 @@ struct DotGridBackground: View {
                 .drawingGroup(opaque: false, colorMode: .linear)
                 .allowsHitTesting(false)
 
-            LinearGradient(
-                colors: colorScheme == .dark
-                    ? [Color.clear, theme.canvasDeep.opacity(0.6)]
-                    : [Color.clear, theme.canvasDeep.opacity(0.4)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
+            // The bottom shade would only muddy the desktop blur.
+            if !focusedMode {
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [Color.clear, theme.canvasDeep.opacity(0.6)]
+                        : [Color.clear, theme.canvasDeep.opacity(0.4)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
+            }
 
             if !focusedMode, !palette.isEmpty {
                 TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: isPaused)) { timeline in
@@ -144,4 +152,18 @@ private struct DotGridLayer: View {
             }
         }
     }
+}
+
+/// A live blur of whatever is behind the window (the desktop, other apps).
+/// Kept `.active` so it doesn't flatten to grey when the window loses focus.
+private struct BehindWindowBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .fullScreenUI
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
