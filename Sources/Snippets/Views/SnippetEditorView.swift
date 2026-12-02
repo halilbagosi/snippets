@@ -59,8 +59,6 @@ struct SnippetEditorView: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                editorChrome
-
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
                         titleSection
@@ -73,12 +71,18 @@ struct SnippetEditorView: View {
                     }
                     .padding(.horizontal, DSSheet.contentInset)
                     .padding(.top, 14)
+                    .dsSheetBarInset()
                     .padding(.bottom, DSSheet.contentInset)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // Keep the scroller on the straight part of the card's edge.
-                .contentMargins(.vertical, DSSheet.cornerRadius / 2, for: .scrollIndicators)
+                .contentMargins(.bottom, DSSheet.cornerRadius / 2, for: .scrollIndicators)
                 .contentMargins(.trailing, 3, for: .scrollIndicators)
+                // The header is a Liquid Glass bar the content scrolls up
+                // under, as under a window toolbar. (See `dsSheetScrollHeader`.)
+                .dsSheetScrollHeader {
+                    editorChrome
+                }
 
                 editorStatusBar
             }
@@ -88,7 +92,11 @@ struct SnippetEditorView: View {
             viewModel.load(mode: mode)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(50))
-                focus = .title
+                // Only a new snippet starts in its title. Focusing a field
+                // that already has text selects all of it, and AppKit then
+                // scrolls the selection "into view" — under the floating
+                // header bar, where the sheet opened scrolled past its title.
+                if !isEditing { focus = .title }
             }
         }
         .onChange(of: viewModel.code) { _, newValue in
@@ -350,7 +358,7 @@ struct SnippetEditorView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("collections")
             if availableCollections.isEmpty {
-                Text("No collections yet. Create one with File ▸ New Collection (⇧⌘N).")
+                Text("No collections yet. Create one from the sidebar.")
                     .font(Mono.font(size: 11))
                     .foregroundStyle(theme.textMuted)
                     .padding(.horizontal, 4)

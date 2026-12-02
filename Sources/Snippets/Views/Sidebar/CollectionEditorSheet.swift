@@ -284,8 +284,6 @@ struct CollectionEditorSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            editorHeader
-
             ScrollView {
                 DSGlassContainer(spacing: 16) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -301,16 +299,25 @@ struct CollectionEditorSheet: View {
                 }
                 .padding(.horizontal, DSSheet.contentInset)
                 .padding(.top, 12)
+                .dsSheetBarInset()
                 .padding(.bottom, DSSheet.contentInset)
             }
             // Keep the scroller on the straight part of the card's edge.
-            .contentMargins(.vertical, DSSheet.cornerRadius / 2, for: .scrollIndicators)
+            .contentMargins(.bottom, DSSheet.cornerRadius / 2, for: .scrollIndicators)
             .contentMargins(.trailing, 3, for: .scrollIndicators)
+            // The header is a Liquid Glass bar the content scrolls up under,
+            // as under a window toolbar.
+            .dsSheetScrollHeader {
+                editorHeader
+            }
         }
         .onAppear {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(50))
-                isNameFocused = true
+                // Only a new collection starts in its name: focusing an
+                // existing name selects it, and AppKit scrolls that selection
+                // up under the floating header bar.
+                if editingCollection == nil { isNameFocused = true }
             }
         }
     }

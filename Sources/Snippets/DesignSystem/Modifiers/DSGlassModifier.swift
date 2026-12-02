@@ -216,7 +216,13 @@ public struct DSGlassBarModifier: ViewModifier {
 
     /// Darker tint, similar to the bottom bar in Xcode or the path bar in Finder.
     private var barTint: SwiftUI.Color {
-        .black.opacity(colorScheme == .dark ? 0.34 : 0.08)
+        Self.tint(isDark: colorScheme == .dark)
+    }
+
+    /// The bar's glass tint — shared with the sheet header bars, so they read
+    /// as the same chrome as the gallery's top bar.
+    public static func tint(isDark: Bool) -> SwiftUI.Color {
+        .black.opacity(isDark ? 0.34 : 0.08)
     }
 }
 

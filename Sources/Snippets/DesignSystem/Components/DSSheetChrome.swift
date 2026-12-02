@@ -159,7 +159,100 @@ private struct DSSheetCardModifier: ViewModifier {
     }
 }
 
+/// The Liquid Glass bar a sheet's header sits on. Content scrolls up under
+/// it, the way it does under a window's toolbar in System Settings; the bar
+/// spans the card's top edge, so its corners are the card's.
+private struct DSSheetHeaderBarModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: DSSheet.cornerRadius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: DSSheet.cornerRadius,
+            style: .continuous
+        )
+        content
+            // Buttons sit as far from the bar's bottom as from its top.
+            .padding(.bottom, DSSheet.buttonInset)
+            .frame(maxWidth: .infinity)
+            // The gallery top bar's recipe (`liquidGlassBar`): glass with a
+            // darker tint and a system separator, so the bar is as opaque as
+            // that one and the sheets read as the same chrome.
+            .background {
+                Color.clear
+                    .glassEffect(.regular.tint(DSGlassBarModifier.tint(isDark: colorScheme == .dark)), in: shape)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(height: 1)
+                    }
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+/// Floats a header bar over a sheet's scroll view, with the scroll content
+/// and indicator inset by the bar's measured height so nothing starts under
+/// it.
+///
+/// An overlay rather than `safeAreaBar`: under a safe-area bar, macOS draws
+/// the scroll content past the scroll view's top edge, where the card's clip
+/// shape does not catch it — fields scrolled up showed above the card. As an
+/// overlay the scroll view keeps its ordinary clipping at the card's edge,
+/// and the glass bar still refracts the content passing beneath it.
+private struct DSSheetScrollHeaderModifier<Header: View>: ViewModifier {
+    let header: Header
+    @State private var barHeight: CGFloat = DSSheet.buttonInset * 2 + DSSheet.buttonSize
+
+    func body(content: Content) -> some View {
+        content
+            // Not a `.scrollContent` margin: with a top content inset, a
+            // sheet that opened on an existing snippet scrolled its focused
+            // title field up under the bar. The content pads itself instead
+            // (`dsSheetBarInset`), so the scroll view has no inset to misread.
+            .environment(\.dsSheetBarHeight, barHeight)
+            .contentMargins(.top, barHeight, for: .scrollIndicators)
+            .overlay(alignment: .top) {
+                header
+                    .modifier(DSSheetHeaderBarModifier())
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        barHeight = height
+                    }
+            }
+    }
+}
+
+extension EnvironmentValues {
+    /// Height of the sheet header bar floating over the scroll view.
+    @Entry var dsSheetBarHeight: CGFloat = 0
+}
+
+private struct DSSheetBarInsetModifier: ViewModifier {
+    @Environment(\.dsSheetBarHeight) private var barHeight
+
+    func body(content: Content) -> some View {
+        content.padding(.top, barHeight)
+    }
+}
+
 extension View {
+    /// Starts a sheet's scroll content below its floating header bar. Apply
+    /// to the content inside the `ScrollView` that `dsSheetScrollHeader`
+    /// decorates.
+    func dsSheetBarInset() -> some View {
+        modifier(DSSheetBarInsetModifier())
+    }
+
+    /// Puts a sheet's header on a Liquid Glass bar floating over this scroll
+    /// view; the content scrolls up under the glass.
+    func dsSheetScrollHeader<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
+        modifier(DSSheetScrollHeaderModifier(header: header()))
+    }
+
     /// Card chrome for a floating sheet: thin material, rim and shadow in the
     /// detail card's concentric radius.
     func dsSheetCard() -> some View {

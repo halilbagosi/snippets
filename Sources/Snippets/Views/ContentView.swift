@@ -518,9 +518,13 @@ struct ContentView: View {
     }
 
     private func detailCard(for snippet: Snippet) -> some View {
+        // Read here, in ContentView's graph, so opening the editor re-renders
+        // the card: while it is up the card is covered and must not answer
+        // Escape or clicks.
+        let isEditorOpen = editingSnippet != nil
         // Read inside the stage's view graph, so expanding animates the
         // card's chrome and contents along with its frame.
-        StageExpansionReader(layout: stageLayout) { expanded in
+        return StageExpansionReader(layout: stageLayout) { expanded in
             let radius = expanded ? SnippetDetailView.expandedCardCornerRadius : SnippetDetailView.cardCornerRadius
             SnippetDetailView(
                 snippet: snippet,
@@ -552,6 +556,7 @@ struct ContentView: View {
                     }
                 }
             }
+            .disabled(isEditorOpen)
             .background {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(theme.surface)
@@ -974,6 +979,9 @@ struct ContentView: View {
                 .blur(radius: sidebarSelectionContext == .trash ? 0 : galleryBlurRadius)
                 .saturation(selectedSnippet == nil || sidebarSelectionContext == .trash ? 1.0 : 0.95)
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
+                .toolbar {
+                    sidebarToolbar
+                }
         } detail: {
             if sidebarSelectionContext == .trash {
                 TrashView()
@@ -1214,6 +1222,48 @@ struct ContentView: View {
         .overlay {
             detailCardLayer
         }
+        .overlay {
+            editSnippetLayer
+        }
+    }
+
+    /// Editing a snippet, in the same floating card as creating one. It sits
+    /// above `detailCardLayer` — edits are usually opened from the detail
+    /// card, which stays dimmed and inert underneath — and it replaces a
+    /// system sheet, whose corners macOS sets and which could therefore never
+    /// be concentric with the card's corner buttons.
+    private var editSnippetLayer: some View {
+        ZStack {
+            if let snippet = editingSnippet {
+                Color.black
+                    .opacity(colorScheme == .dark ? 0.34 : 0.22)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
+                    }
+                    .transition(.opacity)
+
+                GeometryReader { proxy in
+                    let h = min(max(proxy.size.height * 0.88, 520), 960, max(proxy.size.height - 40, 0))
+                    SnippetEditorView(
+                        mode: .edit(snippet),
+                        availableCollections: collections,
+                        availableSnippets: snippets,
+                        onRequestDismiss: { editingSnippet = nil },
+                        onSave: { _ in saveOrToast(modelContext) }
+                    )
+                    // A fresh editor per snippet, so its state never carries over.
+                    .id(snippet.persistentModelID)
+                    .frame(width: 640, height: h)
+                    .dsSheetCard()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(modalTransition)
+                }
+            }
+        }
+        // Scoped to this layer, so the gallery and the store changes a save
+        // makes stay out of the transaction.
+        .animation(DSToken.Motion.overlay, value: editingSnippet?.persistentModelID)
     }
 
     var body: some View {
@@ -1269,19 +1319,9 @@ struct ContentView: View {
             guard isPending else { return }
             presentNewSnippetFromIntent()
         }
-        .onChange(of: navigator.pendingNewCollection) { _, isPending in
-            guard isPending else { return }
-            navigator.pendingNewCollection = false
-            beginCreateCollection()
-        }
         .onChange(of: CaptureDraft.shared.pending) { _, candidate in
             guard let candidate else { return }
             presentCapturedDraft(candidate)
-        }
-        .sheet(item: $editingSnippet) { snippet in
-            SnippetEditorView(mode: .edit(snippet), availableCollections: collections, availableSnippets: snippets) { _ in
-                saveOrToast(modelContext)
-            }
         }
         .confirmationDialog(
             "Delete this snippet?",
@@ -1519,6 +1559,23 @@ struct ContentView: View {
                 parent.children.contains { $0.persistentModelID == collectionID }
             }?
             .persistentModelID
+    }
+
+    // The sidebar toggle is provided by the system (NavigationSplitView), so it
+    // automatically gets the native Liquid Glass toolbar treatment. Attaching
+    // this to the sidebar column groups the button with the system toggle,
+    // with the same native glass styling.
+    @ToolbarContentBuilder
+    private var sidebarToolbar: some ToolbarContent {
+        ToolbarItem(placement: .automatic) {
+            Button {
+                beginCreateCollection()
+            } label: {
+                Label("New Collection", systemImage: "folder.badge.plus")
+            }
+            .help("New Collection")
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
     }
 
     private var sidebar: some View {

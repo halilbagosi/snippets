@@ -1807,57 +1807,59 @@ private struct MoveToCollectionCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            DSSheetHeader(onClose: onCancel) {
-                Text(titleText)
-                    .font(Sans.font(size: 14, weight: .semibold))
-                    .foregroundStyle(theme.text)
-            }
-
-            DSGlassContainer(spacing: 16) {
-                VStack(alignment: .leading, spacing: 12) {
-                    searchField
-
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            if showLibraryOption {
-                                libraryRow
-                                if !rows.isEmpty {
-                                    divider
-                                }
-                            }
-
-                            if rows.isEmpty {
-                                Text("no matching collections")
-                                    .font(Mono.font(size: 11, weight: .semibold))
-                                    .foregroundStyle(theme.textMuted)
-                                    .frame(maxWidth: .infinity, minHeight: 60)
-                            } else {
-                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                    collectionRow(row)
-                                    if index < rows.count - 1 {
-                                        divider
-                                    }
-                                }
-                            }
-                        }
-                        // The list sits `DSSheet.contentInset` in from the
-                        // card's bottom corners, so it takes the concentric
-                        // panel radius.
-                        .liquidGlassSurface(
-                            in: DSSheet.panelShape,
-                            shadowRadius: 8,
-                            shadowY: 4
-                        )
-                        .clipShape(DSSheet.panelShape)
+        ScrollView {
+            VStack(spacing: 0) {
+                if showLibraryOption {
+                    libraryRow
+                    if !rows.isEmpty {
+                        divider
                     }
                 }
-                .padding(.horizontal, DSSheet.contentInset)
-                .padding(.top, 14)
-                .padding(.bottom, DSSheet.contentInset)
+
+                if rows.isEmpty {
+                    Text("no matching collections")
+                        .font(Mono.font(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.textMuted)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        collectionRow(row)
+                        if index < rows.count - 1 {
+                            divider
+                        }
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // The list sits `DSSheet.contentInset` in from the card's
+            // bottom corners, so it takes the concentric panel radius.
+            .liquidGlassSurface(
+                in: DSSheet.panelShape,
+                shadowRadius: 8,
+                shadowY: 4
+            )
+            .clipShape(DSSheet.panelShape)
+            .padding(.horizontal, DSSheet.contentInset)
+            .padding(.top, 8)
+            .dsSheetBarInset()
+            .padding(.bottom, DSSheet.contentInset)
         }
+        // Keep the scroller on the straight part of the card's edge.
+        .contentMargins(.bottom, DSSheet.cornerRadius / 2, for: .scrollIndicators)
+        .contentMargins(.trailing, 3, for: .scrollIndicators)
+        // Header and filter sit on a Liquid Glass bar the list scrolls up
+        // under, as under a window toolbar. (See `dsSheetScrollHeader`.)
+        .dsSheetScrollHeader {
+            VStack(spacing: 12) {
+                DSSheetHeader(onClose: onCancel) {
+                    Text(titleText)
+                        .font(Sans.font(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.text)
+                }
+                searchField
+                    .padding(.horizontal, DSSheet.contentInset)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .dsSheetCard()
     }
 

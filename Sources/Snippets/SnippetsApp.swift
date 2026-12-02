@@ -236,12 +236,7 @@ struct SnippetsApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .windowResizability(.contentMinSize)
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("New Collection…") {
-                    AppIntentNavigator.shared.pendingNewCollection = true
-                }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-            }
+            CommandGroup(replacing: .newItem) { }
             HelpCommands(onboarding: onboarding)
             TransferCommands()
             #if !APP_STORE
