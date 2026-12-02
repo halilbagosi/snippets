@@ -151,10 +151,11 @@ extension DSSheetHeader where Confirm == EmptyView {
 /// hairline rim and drop shadow.
 private struct DSSheetCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         let theme = Theme.current(colorScheme)
-        let shape = DSSheet.cardShape
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .background { shape.fill(.thinMaterial) }
             .clipShape(shape)
@@ -293,8 +294,9 @@ extension View {
     }
 
     /// Card chrome for a floating sheet: thin material, rim and shadow in the
-    /// detail card's concentric radius.
-    func dsSheetCard() -> some View {
-        modifier(DSSheetCardModifier())
+    /// detail card's concentric radius, or in `cornerRadius` for a card whose
+    /// corners change (the detail card with its preview expanded).
+    func dsSheetCard(cornerRadius: CGFloat = DSSheet.cornerRadius) -> some View {
+        modifier(DSSheetCardModifier(cornerRadius: cornerRadius))
     }
 }

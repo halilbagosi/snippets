@@ -140,7 +140,7 @@ struct ContentView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// Whether the open snippet's preview is expanded to fill the window.
     /// The card then grows over the sidebar too, and everything behind it
-    /// is shaded and blurred.
+    /// is blurred.
     @State private var isPreviewExpanded = false
     /// The same flag (and the card's frames) for the views inside the detail
     /// card's stage, which live in their own hosting view; see
@@ -322,7 +322,7 @@ struct ContentView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
-        // Covers the title bar strip too, so the expanded shade reaches the
+        // Covers the title bar strip too, so the expanded backdrop reaches the
         // window's top edge, as the sidebar does.
         .ignoresSafeArea()
     }
@@ -396,7 +396,7 @@ struct ContentView: View {
         }
     }
 
-    /// The window-wide stage that presents the detail card: dim, card, and
+    /// The window-wide stage that presents the detail card: the card and
     /// the morph's copy of the gallery card. Its motion runs in Core
     /// Animation, not SwiftUI; see `DetailCardStage`.
     private func detailStage(window: CGRect, cardFrame: CGRect, expandedCardFrame: CGRect) -> some View {
@@ -434,7 +434,6 @@ struct ContentView: View {
             collapsedFrame: cardFrame,
             expandedFrame: expandedCardFrame,
             path: path,
-            dimOpacity: isPreviewExpanded ? 0 : detailDimOpacity,
             stretch: (detailOrigin == nil && morphSource == nil) ? 0 : tuning.warp,
             tuning: tuning,
             reduceMotion: reduceMotion,
@@ -478,7 +477,7 @@ struct ContentView: View {
             )
         }
         // Centred on the window, not the detail column: with the sidebar
-        // open the card overlaps it (the sidebar is shaded and inert while
+        // open the card overlaps it (the sidebar is blurred and inert while
         // the card is up — see `DetailCardStage`). Vertically it keeps to the
         // column, which starts below the toolbar.
         let width = min(max(windowSize.width * 0.86, 720), 1180, max(windowSize.width - 40, 0))
@@ -486,27 +485,25 @@ struct ContentView: View {
         return CGRect(x: windowSize.width / 2 - width / 2, y: column.midY - height / 2, width: width, height: height)
     }
 
-    /// Shade and blur behind an expanded preview, over the sidebar and the
+    /// Blur behind an expanded preview, over the sidebar and the
     /// gallery alike. A click on it collapses the preview back to the card.
     private var expandedBackdrop: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Color.black.opacity(detailDimOpacity)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(DSToken.Motion.overlay) {
-                setPreviewExpanded(false)
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(DSToken.Motion.overlay) {
+                    setPreviewExpanded(false)
+                }
             }
-        }
-        .transition(.opacity)
+            .transition(.opacity)
     }
 
     /// Expands or collapses the open snippet's preview. Sets the flag for
     /// this view and for the stage's own view graph in the same transaction,
     /// so a caller's `withAnimation` animates both.
     private func setPreviewExpanded(_ expanded: Bool) {
-        // One transaction for both: the shade behind the card, and the card's
+        // One transaction for both: the backdrop behind the card, and the card's
         // own frame and contents inside the stage's view graph. The preview
         // grows out of its place in the card while everything else steps
         // aside, exactly as the released card did.
@@ -557,24 +554,9 @@ struct ContentView: View {
                 }
             }
             .disabled(isEditorOpen)
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            // The shadow is cast by a plain shape behind the clipped card, not by
-            // the card: a shadow on the card is derived from all of its content's
-            // pixels, and redone on every frame of the expand animation. A
-            // shape's shadow is the same picture at a fraction of the cost.
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.surface)
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
-            }
+            // The sheets' card surface — thin material, rim and shadow — in
+            // the card's current radius, which grows with an expanded preview.
+            .dsSheetCard(cornerRadius: radius)
         }
     }
 
@@ -589,13 +571,6 @@ struct ContentView: View {
     private var galleryBlurRadius: CGFloat {
         guard selectedSnippet != nil else { return 0 }
         return isPreviewExpanded ? Self.expandedGalleryBlur : 2
-    }
-
-    /// The shade behind the detail card, deepened for an expanded preview so
-    /// the preview is the only bright thing in the window.
-    private var detailDimOpacity: Double {
-        if isPreviewExpanded { return colorScheme == .dark ? 0.55 : 0.40 }
-        return colorScheme == .dark ? 0.34 : 0.22
     }
 
     /// Reduce Motion strips the upward slide; the fade alone still reads.
@@ -974,8 +949,8 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
                 // Blurred and desaturated like the gallery while the detail
-                // card is open; the stage in `detailCardLayer` dims it
-                // and swallows its clicks.
+                // card is open; the stage in `detailCardLayer` swallows
+                // its clicks.
                 .blur(radius: sidebarSelectionContext == .trash ? 0 : galleryBlurRadius)
                 .saturation(selectedSnippet == nil || sidebarSelectionContext == .trash ? 1.0 : 0.95)
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)

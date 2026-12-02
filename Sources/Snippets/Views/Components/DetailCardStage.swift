@@ -13,9 +13,10 @@ enum DetailCardPath: Equatable {
     case morph(source: CGRect)
 }
 
-/// The window-wide layer that presents the snippet detail card: a dim over
-/// everything behind it, the card, and — for the morph — a copy of the
-/// gallery card it grows out of and shrinks back into.
+/// The window-wide layer that presents the snippet detail card: the card,
+/// and — for the morph — a copy of the gallery card it grows out of and
+/// shrinks back into. Nothing is drawn behind the card; the presenter blurs
+/// the window under it instead.
 ///
 /// Every frame of the open and close is animated by Core Animation, in the
 /// render server, not by SwiftUI. Profiling showed why that matters: while
@@ -43,7 +44,6 @@ struct DetailCardStage: NSViewRepresentable {
     var collapsedFrame: CGRect
     var expandedFrame: CGRect
     var path: DetailCardPath
-    var dimOpacity: Double
     var stretch: Double
     var tuning: DetailMotionTuning.Values
     var reduceMotion: Bool
@@ -73,7 +73,6 @@ struct DetailCardStage: NSViewRepresentable {
             path: path,
             isOpen: isOpen,
             openToken: openToken,
-            dimOpacity: dimOpacity,
             stretch: stretch,
             tuning: tuning,
             reduceMotion: reduceMotion
@@ -184,7 +183,6 @@ final class DetailCardStageView: NSView {
     var onOpened: () -> Void = {}
     var onClosed: () -> Void = {}
 
-    private let dimLayer = CALayer()
     private let cardContainer = StageCardContainer()
     private let copyContainer = StageCardContainer()
 
@@ -196,13 +194,11 @@ final class DetailCardStageView: NSView {
     private var lastIsMorph = false
     private var isOpen = false
     private var openToken = 0
-    private var dimTarget: Double = 0
 
     // Animated values, each a spring track the keyframes are sampled from.
     private var progress = Track(value: 0)
     private var cardOpacity = Track(value: 0)
     private var copyOpacity = Track(value: 0)
-    private var dim = Track(value: 0)
     private var stretchAmount = Track(value: 0)
 
     private var settleWork: DispatchWorkItem?
@@ -215,9 +211,6 @@ final class DetailCardStageView: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.addSublayer(dimLayer)
-        dimLayer.backgroundColor = NSColor.black.cgColor
-        dimLayer.opacity = 0
         addSubview(cardContainer)
         addSubview(copyContainer)
         cardContainer.isHidden = true
@@ -229,10 +222,6 @@ final class DetailCardStageView: NSView {
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        dimLayer.frame = bounds
-        CATransaction.commit()
         // The card's host covers the whole stage and SwiftUI places the card
         // inside it; moving or resizing the card is then a transform on this
         // container, never a resize of the host.
@@ -259,7 +248,7 @@ final class DetailCardStageView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // Swallowed while the card is open, as the dimmed gallery was.
+        // Swallowed while the card is open, as the blurred gallery was.
     }
 
     // MARK: Updates
@@ -275,7 +264,6 @@ final class DetailCardStageView: NSView {
         path newPath: DetailCardPath,
         isOpen newIsOpen: Bool,
         openToken newToken: Int,
-        dimOpacity: Double,
         stretch: Double,
         tuning: DetailMotionTuning.Values,
         reduceMotion: Bool
@@ -311,13 +299,11 @@ final class DetailCardStageView: NSView {
         }
         cardFrame = layout.cardFrame
 
-        let newDim = newIsOpen ? dimOpacity : 0
-        let targetChanged = newIsOpen != isOpen || newToken != openToken || newDim != dimTarget
+        let targetChanged = newIsOpen != isOpen || newToken != openToken
         guard targetChanged else { return }
         let restart = newIsOpen && (newToken != openToken) && !isOpen
         isOpen = newIsOpen
         openToken = newToken
-        dimTarget = newDim
         animate(restartFromClosed: restart, stretch: stretch, tuning: tuning, reduceMotion: reduceMotion)
     }
 
@@ -365,14 +351,13 @@ final class DetailCardStageView: NSView {
             cardOpacity.retarget(to: 0, duration: (isMorph ? tuning.morphFadeOutDuration : tuning.fadeOutDuration) * slow, at: handover)
             copyOpacity.retarget(to: isMorph ? 1 : 0, duration: tuning.morphCardFadeInDuration * slow, at: handover)
         }
-        dim.retarget(to: dimTarget, duration: 0.3 * slow, at: now)
 
         lastIsMorph = isMorph
         applyKeyframes(from: now, isMorph: isMorph)
         scheduleSettle(now: now)
     }
 
-    private var allTracks: [Track] { [progress, cardOpacity, copyOpacity, dim, stretchAmount] }
+    private var allTracks: [Track] { [progress, cardOpacity, copyOpacity, stretchAmount] }
 
     private func scheduleSettle(now: CFTimeInterval) {
         settleWork?.cancel()
@@ -408,7 +393,6 @@ final class DetailCardStageView: NSView {
         progress.shift(by: delta)
         cardOpacity.shift(by: delta)
         copyOpacity.shift(by: delta)
-        dim.shift(by: delta)
         stretchAmount.shift(by: delta)
         scheduleSettle(now: CACurrentMediaTime())
     }
@@ -435,7 +419,6 @@ final class DetailCardStageView: NSView {
         var copyTransforms: [NSValue] = []
         var cardOpacities: [NSNumber] = []
         var copyOpacities: [NSNumber] = []
-        var dims: [NSNumber] = []
         for i in 0...steps {
             let t = start + duration * Double(i) / Double(steps)
             let p = progress.value(at: t)
@@ -445,7 +428,6 @@ final class DetailCardStageView: NSView {
             copyTransforms.append(NSValue(caTransform3D: copyT))
             cardOpacities.append(NSNumber(value: min(max(cardOpacity.value(at: t), 0), 1)))
             copyOpacities.append(NSNumber(value: min(max(copyOpacity.value(at: t), 0), 1)))
-            dims.append(NSNumber(value: min(max(dim.value(at: t), 0), 1)))
         }
 
         func keyframes(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {
@@ -479,8 +461,6 @@ final class DetailCardStageView: NSView {
             copyHostLayer?.add(keyframes("opacity", copyOpacities), forKey: "stage.opacity")
         }
 
-        dimLayer.opacity = dims.last!.floatValue
-        dimLayer.add(keyframes("opacity", dims), forKey: "stage.opacity")
         CATransaction.commit()
         DispatchQueue.main.async { [weak self] in self?.realign(expected: start) }
     }
