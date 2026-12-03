@@ -19,6 +19,15 @@ struct SnippetCollectionCard: View {
     @State private var cardSize: CGSize = .zero
     @State private var didAppear = false
 
+    /// The icon tile, which sets the card's height.
+    private static let iconSize: CGFloat = 50
+    private static let verticalPadding: CGFloat = 12
+    /// The snippet-count pill's height.
+    private static let countPillHeight: CGFloat = 28
+    /// The pill's inset from the card's trailing edge: the same as its
+    /// distance to the top and bottom edges, so it sits evenly in its corner.
+    private static let countPillEdgeInset: CGFloat = verticalPadding + (iconSize - countPillHeight) / 2
+
     private var hoverCenter: CGPoint {
         CGPoint(x: max(cardSize.width, 1) * 0.5, y: max(cardSize.height, 1) * 0.5)
     }
@@ -61,7 +70,7 @@ struct SnippetCollectionCard: View {
                     isSelected: false
                 )
             }
-            .frame(width: 50, height: 50)
+            .frame(width: Self.iconSize, height: Self.iconSize)
             .background {
                 iconShape
                     .fill(accent.opacity(colorScheme == .dark ? 0.15 : 0.10))
@@ -135,7 +144,7 @@ struct SnippetCollectionCard: View {
                 .foregroundStyle(colorScheme == .dark ? accent : theme.safeAccentText(accent))
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .frame(height: Self.countPillHeight)
                 .background {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(accent.opacity(colorScheme == .dark ? 0.15 : 0.10))
@@ -149,8 +158,8 @@ struct SnippetCollectionCard: View {
             .layoutPriority(2)
         }
         .padding(.leading, 14)
-        .padding(.trailing, 16)
-        .padding(.vertical, 12)
+        .padding(.trailing, Self.countPillEdgeInset)
+        .padding(.vertical, Self.verticalPadding)
         .contentShape(shape)
         .background {
             shape

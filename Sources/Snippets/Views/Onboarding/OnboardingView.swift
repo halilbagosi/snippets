@@ -792,15 +792,14 @@ private struct OnboardingTour: ViewModifier {
             // Until the license is agreed to, its gate starts the tour once
             // its own sheet has gone.
             .task { if agreement.isAccepted { onboarding.presentIfNeeded() } }
+            // The window behind the tour blurs like it does behind every
+            // floating card.
+            .dsSheetBackdropBlur(onboarding.isPresented)
             .overlay {
                 if onboarding.isPresented {
                     ZStack {
-                        Color.black
-                            .opacity(colorScheme == .dark ? 0.34 : 0.22)
-                            .ignoresSafeArea()
-                            .contentShape(Rectangle())
-                            .onTapGesture {}
-                            .transition(.opacity)
+                        // Swallows clicks: the tour is finished from its own buttons.
+                        DSSheetBackdrop()
                         OnboardingView(onFinish: finish)
                             .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
                             .transition(cardTransition)

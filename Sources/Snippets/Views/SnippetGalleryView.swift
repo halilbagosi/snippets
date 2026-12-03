@@ -59,6 +59,9 @@ struct SnippetGalleryView: View {
     /// as one undoable batch with a single toast.
     var onMoveSelection: (([Snippet], [SnippetCollection], SnippetCollection?) -> Void)? = nil
     var onCopySnippetToCollection: ((Snippet, SnippetCollection) -> Void)? = nil
+    /// The move sheet opened or closed, so the presenter can blur what lies
+    /// outside the gallery (the sidebar) as it does behind its own cards.
+    var onMoveSheetPresentedChange: ((Bool) -> Void)? = nil
     var isTrashMode: Bool = false
     var onRestore: ((Snippet) -> Void)? = nil
     var onPermanentDelete: ((Snippet, @escaping () -> Void) -> Void)? = nil
@@ -305,10 +308,14 @@ struct SnippetGalleryView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 topBar
             }
+            // Behind the move sheet the gallery blurs like the window does
+            // behind every floating card; the sheet itself stays sharp.
+            .dsSheetBackdropBlur(showMoveSheet)
 
             fab
                 .padding(.trailing, 32)
                 .padding(.bottom, 24)
+                .dsSheetBackdropBlur(showMoveSheet)
 
             if showMoveSheet {
                 moveToCollectionOverlay
@@ -381,6 +388,9 @@ struct SnippetGalleryView: View {
             pressedResetTask?.cancel()
         }
         .animation(DSToken.Motion.overlay, value: showMoveSheet)
+        .onChange(of: showMoveSheet) { _, isPresented in
+            onMoveSheetPresentedChange?(isPresented)
+        }
     }
 
     private var selectedSnippetsForMove: [Snippet] {
@@ -425,11 +435,7 @@ struct SnippetGalleryView: View {
 
     @ViewBuilder
     private var moveToCollectionOverlay: some View {
-        Color.black
-            .opacity(colorScheme == .dark ? 0.34 : 0.22)
-            .ignoresSafeArea()
-            .onTapGesture { showMoveSheet = false }
-            .transition(.opacity)
+        DSSheetBackdrop { showMoveSheet = false }
 
         GeometryReader { proxy in
             let cardWidth = min(max(proxy.size.width * 0.5, 380), 460)

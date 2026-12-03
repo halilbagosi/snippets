@@ -13,28 +13,35 @@ struct LanguageBadge: View {
     let language: SupportedLanguage
     var compact: Bool = false
 
-    private var baseAccent: Color { Color(hex: language.accentHex) ?? Theme.current(colorScheme).accent }
-    private var accent: Color { colorScheme == .dark ? baseAccent.saturation(3.0).brightness(0.22) : baseAccent.saturation(3.0).brightness(-0.15) }
-    private var selectedFillAccent: Color {
-        (Color(hex: language.accentHexSelectedFill) ?? accent)
+    /// A language chip's colours. The snippet card's copy and linked chips
+    /// take theirs from here too, so the footer row reads as one family.
+    struct ChipColors {
+        /// The saturated language accent: the rim, and the pressed/active
+        /// state's fill.
+        let accent: Color
+        let foreground: Color
+        let fill: Color
+        let stroke: Color
+    }
+
+    static func chipColors(for language: SupportedLanguage, scheme: ColorScheme) -> ChipColors {
+        let isDark = scheme == .dark
+        let baseAccent = Color(hex: language.accentHex) ?? Theme.current(scheme).accent
+        let accent = baseAccent.saturation(3.0).brightness(isDark ? 0.22 : -0.15)
+        let fillAccent = (Color(hex: language.accentHexSelectedFill) ?? accent)
             .saturation(2.5)
             .brightness(0.15)
-    }
-    
-    private var foregroundAccent: Color {
-        colorScheme == .dark ? accent : baseAccent.blended(with: .black, ratio: 0.45)
-    }
-
-    private var resolvedForeground: Color {
-        colorScheme == .dark ? .white : foregroundAccent
-    }
-
-    private var resolvedFill: Color {
-        selectedFillAccent
+        return ChipColors(
+            accent: accent,
+            foreground: isDark ? .white : baseAccent.blended(with: .black, ratio: 0.45),
+            fill: fillAccent.opacity(isDark ? 0.20 : 0.12),
+            stroke: accent.opacity(0.50)
+        )
     }
 
     var body: some View {
         let theme = Theme.current(colorScheme)
+        let colors = Self.chipColors(for: language, scheme: colorScheme)
         HStack(spacing: 5) {
             Image(systemName: language.symbolName)
                 .symbolRenderingMode(.hierarchical)
@@ -48,13 +55,13 @@ struct LanguageBadge: View {
         // glyph height, so padded chips with different icons (the card's
         // language badge beside its copy button) came out different sizes.
         .frame(height: compact ? Self.compactHeight : Self.regularHeight)
-        .foregroundStyle(resolvedForeground)
+        .foregroundStyle(colors.foreground)
         .background {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(resolvedFill.opacity(colorScheme == .dark ? 0.20 : 0.12))
+                .fill(colors.fill)
                 .overlay {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke(accent.opacity(0.50), lineWidth: 1)
+                        .stroke(colors.stroke, lineWidth: 1)
                 }
         }
         .accessibilityLabel(language.rawValue)
