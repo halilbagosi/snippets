@@ -306,7 +306,8 @@ struct SnippetCard: View {
                                 .padding(DSToken.Spacing.sm)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .background(theme.canvasDeep)
+                        // See-through, like the detail card's code panel.
+                        .background(theme.codeWell)
                     }
                 }
                 // Preview area is locked to 16:9 so image/video attachments keep a
