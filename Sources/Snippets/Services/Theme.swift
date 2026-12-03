@@ -18,6 +18,10 @@ struct Theme {
             ? Color(red: 0.035, green: 0.043, blue: 0.055)
             : Color(red: 0.945, green: 0.949, blue: 0.961)
     }
+    /// Behind code on a see-through card (the gallery card's code preview,
+    /// the line-number gutter): the deep canvas tint, darker in dark mode
+    /// and lighter in light, at half strength so the card shows through.
+    var codeWell: Color { canvasDeep.opacity(0.5) }
     var surface: Color {
         scheme == .dark ? Color(red: 0.05, green: 0.05, blue: 0.05) : .white
     }

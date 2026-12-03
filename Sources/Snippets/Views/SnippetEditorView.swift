@@ -29,6 +29,7 @@ struct SnippetEditorView: View {
     @State private var validationShake: Bool = false
     @State private var isAddingConnection: Bool = false
     @State private var connectionSearch: String = ""
+    @State private var showsAllCollections: Bool = false
 
     enum Field: Hashable { case title, description }
 
@@ -57,36 +58,46 @@ struct SnippetEditorView: View {
     private var lineCount: Int { viewModel.lineCount }
 
     var body: some View {
-        ZStack {
-            theme.canvas.ignoresSafeArea()
-            DotGridBackground(lightModeStrength: 0.55).opacity(0.52).ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                editorChrome
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        titleSection
-                        descriptionSection
-                        languageSection
-                        collectionsSection
-                        connectionsSection
-                        codeSection
-                        mediaSection
-                    }
-                    .padding(DSToken.Spacing.xl)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                editorStatusBar
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                titleSection
+                descriptionSection
+                languageSection
+                collectionsSection
+                connectionsSection
+                codeSection
+                mediaSection
             }
+            .padding(.horizontal, DSSheet.contentInset)
+            .padding(.top, 14)
+            .padding(.bottom, DSSheet.contentInset)
+            .dsSheetBarInset()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentMargins(.trailing, 3, for: .scrollIndicators)
+        // Both bars are Liquid Glass the content scrolls under, as under a
+        // window's toolbar and status bar. (See `dsSheetScrollHeader`.)
+        .dsSheetScrollFooter {
+            editorStatusBar
+        }
+        .dsSheetScrollHeader {
+            editorChrome
         }
         .frame(minWidth: 640, minHeight: 480)
         .onAppear {
             viewModel.load(mode: mode)
+            // An edited snippet filed under a collection past the collapsed
+            // rows opens expanded, so its selection is never hidden.
+            showsAllCollections = availableCollections
+                .dropFirst(Self.collapsedCollectionCount)
+                .contains { viewModel.selectedCollectionIDs.contains($0.persistentModelID) }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(50))
-                focus = .title
+                // Only a new snippet starts in its title. Focusing a field
+                // that already has text selects all of it, and AppKit then
+                // scrolls the selection "into view" — under the floating
+                // header bar, where the sheet opened scrolled past its title.
+                if !isEditing { focus = .title }
             }
         }
         .onChange(of: viewModel.code) { _, newValue in
@@ -102,80 +113,67 @@ struct SnippetEditorView: View {
         }
         .interactiveDismissDisabled(viewModel.hasUnsavedData(mode: mode))
         .onReceive(NotificationCenter.default.publisher(for: .init("AttemptDismissEditor"))) { _ in
-            if viewModel.hasUnsavedData(mode: mode) {
-                isPresentingCancelConfirm = true
-            } else {
-                if let onRequestDismiss {
-                    onRequestDismiss()
-                } else {
-                    dismiss()
-                }
-            }
+            requestClose()
         }
         .onDisappear {
             languageDetectionTask?.cancel()
         }
     }
 
+    private var headerTitle: String {
+        let trimmed = viewModel.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return isEditing ? "Edit Snippet" : "New Snippet"
+    }
+
+    private func requestClose() {
+        if viewModel.hasUnsavedData(mode: mode) {
+            isPresentingCancelConfirm = true
+        } else if let onRequestDismiss {
+            onRequestDismiss()
+        } else {
+            dismiss()
+        }
+    }
+
+    private func attemptSave() {
+        if canSave {
+            save()
+        } else {
+            withAnimation(DSToken.Motion.reveal) { showValidationFeedback = true }
+            validationShake.toggle()
+            if viewModel.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                focus = .title
+            } else if viewModel.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                codeFocused = true
+            }
+        }
+    }
+
+    /// Round close on the leading corner, the snippet's live title in the
+    /// middle, round confirm on the trailing corner — the detail card's
+    /// corner-button geometry, so the sheet reads as the same family.
     private var editorChrome: some View {
-        VStack(spacing: 8) {
-            if showValidationFeedback && !canSave {
-                Text("Title and code are required to save.")
-                    .font(Sans.font(size: 13, weight: .semibold))
-                    .foregroundStyle(.red)
-                    .padding(.top, 4)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-            
-            HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: effectiveLanguage.symbolName)
-                    .font(Mono.font(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(hex: effectiveLanguage.accentHex) ?? theme.accent)
-                Text(viewModel.headerFilename(isEditing: isEditing))
-                    .font(Mono.font(size: 12, weight: .medium))
-                    .foregroundStyle(theme.text)
-                Text("●")
-                    .font(Mono.font(size: 8))
-                    .foregroundStyle(theme.accent)
-                    .opacity(canSave ? 1 : 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                tint: (Color(hex: effectiveLanguage.accentHex) ?? theme.accent).opacity(0.1),
-                shadowRadius: 4,
-                shadowY: 2
-            )
-
-            Spacer(minLength: 8)
-
-            Button {
-                if viewModel.hasUnsavedData(mode: mode) {
-                    isPresentingCancelConfirm = true
-                } else {
-                    if let onRequestDismiss {
-                        onRequestDismiss()
-                    } else {
-                        dismiss()
-                    }
+        VStack(spacing: 6) {
+            DSSheetHeader(onClose: requestClose, closeLabel: "Cancel") {
+                HStack(spacing: 7) {
+                    Image(systemName: effectiveLanguage.symbolName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(hex: effectiveLanguage.accentHex) ?? theme.accent)
+                    Text(headerTitle)
+                        .font(Sans.font(size: 14, weight: .semibold))
+                        .foregroundStyle(viewModel.title.isEmpty ? theme.textMuted : theme.text)
                 }
-            } label: {
-                Text("cancel")
-                    .font(Mono.font(size: 12, weight: .semibold))
-                    .foregroundStyle(theme.textMuted)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+            } confirm: {
+                DSSheetCornerButton(
+                    systemImage: "checkmark",
+                    tint: canSave ? theme.accent : nil,
+                    isDimmed: !canSave,
+                    accessibilityLabel: isEditing ? "Save (⌘⏎)" : "Create (⌘⏎)",
+                    action: attemptSave
+                )
+                .keyboardShortcut(.return, modifiers: .command)
             }
-            .buttonStyle(.plain)
-            .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                interactive: true,
-                shadowRadius: 4,
-                shadowY: 2
-            )
-            .keyboardShortcut(.cancelAction)
             .confirmationDialog(
                 "Discard changes?",
                 isPresented: $isPresentingCancelConfirm,
@@ -194,50 +192,12 @@ struct SnippetEditorView: View {
                 Text("Your snippet has unsaved content. Discard it?")
             }
 
-            Button {
-                if canSave {
-                    save()
-                } else {
-                    withAnimation(DSToken.Motion.reveal) { showValidationFeedback = true }
-                    validationShake.toggle()
-                    if viewModel.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        focus = .title
-                    } else if viewModel.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        codeFocused = true
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "command")
-                        .font(Mono.font(size: 9, weight: .bold))
-                    Text("⏎ \(isEditing ? "save" : "create")")
-                        .font(Mono.font(size: 12, weight: .semibold))
-                }
-                .foregroundStyle(canSave ? .white : theme.textFaint)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(canSave ? theme.accent : Color.clear)
-                }
+            if showValidationFeedback && !canSave {
+                Text("Title and code are required to save.")
+                    .font(Sans.font(size: 12, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
-            .buttonStyle(.plain)
-            .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                tint: canSave ? theme.accent.opacity(0.2) : nil,
-                interactive: true,
-                shadowRadius: 4,
-                shadowY: 2
-            )
-            .keyboardShortcut(.return, modifiers: .command)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .liquidGlassSurface(
-            in: UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 0, style: .continuous),
-            shadowRadius: 8,
-            shadowY: 4
-        )
         }
     }
 
@@ -278,45 +238,47 @@ struct SnippetEditorView: View {
         }
     }
 
+    /// The language menu's value: nil is auto-detect.
+    private var manualLanguageSelection: Binding<SupportedLanguage?> {
+        Binding(
+            get: { viewModel.manualLanguage },
+            set: { language in
+                if let language {
+                    viewModel.selectManualLanguage(language)
+                } else {
+                    viewModel.resetManualLanguage()
+                }
+            }
+        )
+    }
+
     private var languageSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("language")
             HStack(spacing: 10) {
-                Menu {
-                    Button("Auto-detect") { viewModel.resetManualLanguage() }
+                DSGlassPicker(selection: manualLanguageSelection) {
+                    Label("Auto-detect", systemImage: "wand.and.stars")
+                        .tag(Optional<SupportedLanguage>.none)
                     Divider()
                     ForEach(SupportedLanguage.allCases) { language in
-                        Button {
-                            viewModel.selectManualLanguage(language)
-                        } label: {
-                            HStack {
-                                Image(systemName: language.symbolName)
-                                Text(language.rawValue)
-                            }
-                        }
+                        Label(language.rawValue, systemImage: language.symbolName)
+                            .tag(Optional(language))
                     }
                 } label: {
-                    HStack(spacing: 8) {
-                        LanguageBadge(language: effectiveLanguage)
-                        if viewModel.manualLanguage == nil {
-                            Text("auto-detect")
-                                .font(Mono.font(size: 11, weight: .medium))
-                                .foregroundStyle(theme.textMuted)
-                        }
-                        Image(systemName: "chevron.down")
-                            .font(Mono.font(size: 9, weight: .bold))
+                    Image(systemName: effectiveLanguage.symbolName)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(LanguageBadge.chipColors(for: effectiveLanguage, scheme: colorScheme).accent)
+                        .frame(width: 14, height: 14)
+                    Text(effectiveLanguage.rawValue.lowercased())
+                        .font(Mono.font(size: 12, weight: .semibold))
+                    if viewModel.manualLanguage == nil {
+                        Text("auto-detect")
+                            .font(Mono.font(size: 11, weight: .medium))
                             .foregroundStyle(theme.textMuted)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .liquidGlassSurface(
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                        interactive: true,
-                        borderOpacity: colorScheme == .dark ? 0.16 : 0.36
-                    )
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                .accessibilityLabel("Language")
+                .accessibilityValue(Text(effectiveLanguage.rawValue))
 
                 if viewModel.manualLanguage != nil {
                     Button {
@@ -325,12 +287,7 @@ struct SnippetEditorView: View {
                         Text("reset to auto")
                             .font(Mono.font(size: 11, weight: .semibold))
                             .foregroundStyle(theme.textMuted)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(theme.border, lineWidth: 1)
-                            }
+                            .dsGlassCapsule(DSGlassCapsuleMetrics(.regular))
                     }
                     .buttonStyle(.plain)
                 }
@@ -374,9 +331,9 @@ struct SnippetEditorView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(DSSheet.panelShape)
             .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                in: DSSheet.panelShape,
                 tint: (Color(hex: effectiveLanguage.accentHex) ?? theme.accent).opacity(0.06),
                 borderOpacity: codeFocused ? 0.45 : nil,
                 shadowRadius: 8,
@@ -384,7 +341,7 @@ struct SnippetEditorView: View {
             )
             .overlay {
                 if codeFocused {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    DSSheet.panelShape
                         .stroke(theme.accent.opacity(0.5), lineWidth: 1)
                 }
             }
@@ -405,8 +362,11 @@ struct SnippetEditorView: View {
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
-                    ForEach(availableCollections) { collection in
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: Self.collectionColumns),
+                    spacing: 8
+                ) {
+                    ForEach(visibleCollections) { collection in
                         let isSelected = viewModel.selectedCollectionIDs.contains(collection.persistentModelID)
                         let collectionColor = collection.displayColor
                         Button {
@@ -427,22 +387,55 @@ struct SnippetEditorView: View {
                             }
                             .font(Mono.font(size: 11, weight: .semibold))
                             .foregroundStyle(isSelected ? collectionColor : theme.textMuted)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSelected ? collectionColor.opacity(colorScheme == .dark ? 0.28 : 0.16) : theme.surface)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(isSelected ? collectionColor.opacity(0.4) : theme.border, lineWidth: 1)
-                                    }
-                            }
+                            .contentShape(Capsule(style: .continuous))
+                            .liquidGlassSurface(
+                                in: Capsule(style: .continuous),
+                                tint: isSelected ? collectionColor.opacity(colorScheme == .dark ? 0.5 : 0.35) : nil,
+                                interactive: true,
+                                borderOpacity: isSelected ? 0.5 : nil,
+                                shadowRadius: 3,
+                                shadowY: 1
+                            )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(GlassPressButtonStyle())
                     }
+                }
+
+                if availableCollections.count > Self.collapsedCollectionCount {
+                    Button {
+                        withAnimation(DSToken.Motion.reveal) { showsAllCollections.toggle() }
+                    } label: {
+                        // A glass capsule in the accent colour, so it reads as a
+                        // control and not as one more muted section label.
+                        HStack(spacing: 5) {
+                            Image(systemName: showsAllCollections ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                            Text(showsAllCollections ? "view less" : "view \(hiddenCollectionCount) more")
+                                .font(Mono.font(size: 11, weight: .semibold))
+                                .contentTransition(.opacity)
+                        }
+                        .foregroundStyle(theme.safeAccentText(theme.accent))
+                        .dsGlassCapsule(DSGlassCapsuleMetrics(.small))
+                    }
+                    .buttonStyle(GlassPressButtonStyle())
+                    .padding(.top, 2)
                 }
             }
         }
+    }
+
+    /// Three columns × three rows show before the picker collapses behind "view more".
+    private static let collectionColumns = 3
+    private static let collapsedCollectionCount = collectionColumns * 3
+
+    private var visibleCollections: [SnippetCollection] {
+        showsAllCollections ? availableCollections : Array(availableCollections.prefix(Self.collapsedCollectionCount))
+    }
+
+    private var hiddenCollectionCount: Int {
+        showsAllCollections ? 0 : max(0, availableCollections.count - Self.collapsedCollectionCount)
     }
 
     /// How to author snippets so combined previews actually run — written
@@ -465,10 +458,10 @@ struct SnippetEditorView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            DSSheet.panelShape
                 .fill(theme.surface.opacity(0.6))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    DSSheet.panelShape
                         .strokeBorder(theme.border, lineWidth: 1)
                 }
         }
@@ -557,10 +550,10 @@ struct SnippetEditorView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
                             .background {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                Capsule(style: .continuous)
                                     .fill(accent.opacity(colorScheme == .dark ? 0.22 : 0.12))
                                     .overlay {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        Capsule(style: .continuous)
                                             .strokeBorder(accent.opacity(0.4), lineWidth: 1)
                                     }
                             }
@@ -583,10 +576,10 @@ struct SnippetEditorView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .background {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            Capsule(style: .continuous)
                                 .fill(theme.surface)
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    Capsule(style: .continuous)
                                         .strokeBorder(theme.border, lineWidth: 1)
                                 }
                         }
@@ -666,12 +659,12 @@ struct SnippetEditorView: View {
                             Text("attach image / video")
                                 .font(Mono.font(size: 12, weight: .semibold))
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                     }
                     .buttonStyle(.plain)
                     .liquidGlassSurface(
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous),
+                        in: Capsule(style: .continuous),
                         interactive: true,
                         shadowRadius: 4,
                         shadowY: 2
@@ -705,21 +698,21 @@ struct SnippetEditorView: View {
             .init(label: effectiveLanguage.rawValue.lowercased(), tint: Color(hex: effectiveLanguage.accentHex)),
             .init(icon: "paperclip", label: "\(viewModel.mediaItems.count)"),
             .init(icon: "folder", label: "\(viewModel.selectedCollectionIDs.count)")
-        ])
+        ], barShape: AnyShape(DSSheet.footerBarShape))
     }
 
     private func fieldBackground(focused: Bool) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            DSSheet.panelShape
                 .fill(.clear)
                 .liquidGlassSurface(
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous),
+                    in: DSSheet.panelShape,
                     borderOpacity: focused ? 0.5 : nil,
                     shadowRadius: focused ? 6 : 3,
                     shadowY: focused ? 3 : 1
                 )
             if focused {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                DSSheet.panelShape
                     .stroke(theme.accent.opacity(0.5), lineWidth: 1)
             }
         }
@@ -783,15 +776,15 @@ private struct MediaThumbnail: View {
     var body: some View {
         let theme = Theme.current(colorScheme)
         ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            DSSheet.panelShape
                 .fill(theme.surface)
                 .overlay {
                     mediaContent
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(DSSheet.panelShape)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    DSSheet.panelShape
                         .strokeBorder(theme.border, lineWidth: 1)
                 }
                 .frame(maxWidth: .infinity)

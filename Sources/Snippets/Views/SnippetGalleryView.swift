@@ -53,12 +53,19 @@ struct SnippetGalleryView: View {
     /// A card to hide while the detail card morphs out of (or back into)
     /// it, so the morph reads as that card lifting out of the grid.
     var hiddenSnippetID: PersistentIdentifier? = nil
+    /// A card to draw only where the gallery's chrome covers it, as the
+    /// morph lands: the morph's copy draws the rest, so no part is drawn
+    /// twice — the cards are translucent, and doubled they darken.
+    var underChromeSnippetID: PersistentIdentifier? = nil
     var onMoveSnippetToLibrary: ((Snippet) -> Void)? = nil
     var onMoveSnippetToCollection: ((Snippet, SnippetCollection) -> Void)? = nil
     /// Bulk move of the current selection to a target (nil = Library), handled
     /// as one undoable batch with a single toast.
     var onMoveSelection: (([Snippet], [SnippetCollection], SnippetCollection?) -> Void)? = nil
     var onCopySnippetToCollection: ((Snippet, SnippetCollection) -> Void)? = nil
+    /// The move sheet opened or closed, so the presenter can blur what lies
+    /// outside the gallery (the sidebar) as it does behind its own cards.
+    var onMoveSheetPresentedChange: ((Bool) -> Void)? = nil
     var isTrashMode: Bool = false
     var onRestore: ((Snippet) -> Void)? = nil
     var onPermanentDelete: ((Snippet, @escaping () -> Void) -> Void)? = nil
@@ -304,16 +311,35 @@ struct SnippetGalleryView: View {
             // extends up through the transparent toolbar via ignoresSafeArea.
             .safeAreaInset(edge: .top, spacing: 0) {
                 topBar
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .global)
+                    } action: { frame in
+                        cardGeometry?.topBarFrame = frame
+                    }
             }
+            // Behind the move sheet the gallery blurs like the window does
+            // behind every floating card; the sheet itself stays sharp.
+            .dsSheetBackdropBlur(showMoveSheet)
 
             fab
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .global)
+                } action: { frame in
+                    cardGeometry?.newButtonFrame = frame
+                }
                 .padding(.trailing, 32)
                 .padding(.bottom, 24)
+                .dsSheetBackdropBlur(showMoveSheet)
 
             if showMoveSheet {
                 moveToCollectionOverlay
                     .zIndex(9)
             }
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { frame in
+            cardGeometry?.galleryFrame = frame
         }
         .onAppear {
             hasAnimatedCards = true
@@ -381,6 +407,9 @@ struct SnippetGalleryView: View {
             pressedResetTask?.cancel()
         }
         .animation(DSToken.Motion.overlay, value: showMoveSheet)
+        .onChange(of: showMoveSheet) { _, isPresented in
+            onMoveSheetPresentedChange?(isPresented)
+        }
     }
 
     private var selectedSnippetsForMove: [Snippet] {
@@ -425,11 +454,7 @@ struct SnippetGalleryView: View {
 
     @ViewBuilder
     private var moveToCollectionOverlay: some View {
-        Color.black
-            .opacity(colorScheme == .dark ? 0.34 : 0.22)
-            .ignoresSafeArea()
-            .onTapGesture { showMoveSheet = false }
-            .transition(.opacity)
+        DSSheetBackdrop { showMoveSheet = false }
 
         GeometryReader { proxy in
             let cardWidth = min(max(proxy.size.width * 0.5, 380), 460)
@@ -700,6 +725,11 @@ struct SnippetGalleryView: View {
                         )
                     }
                     .opacity(hiddenSnippetID == snippet.persistentModelID ? 0 : 1)
+                    .clipShape(
+                        UnderChromeClip(cutout: underChromeSnippetID == snippet.persistentModelID
+                            ? cardGeometry?.uncoveredRegion(of: snippet.persistentModelID) : nil),
+                        style: FillStyle(eoFill: true)
+                    )
                     // Hidden and shown in one frame: the morph's copy of the
                     // card takes over exactly where this one stops drawing.
                     .animation(nil, value: hiddenSnippetID == snippet.persistentModelID)
@@ -1806,85 +1836,65 @@ private struct MoveToCollectionCard: View {
             : MoveCollectionTree.searchRows(from: collections, matching: searchText)
     }
 
-    private var titleText: String {
-        itemCount == 1 ? "move 1 item" : "move \(itemCount) items"
-    }
-
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            DSGlassContainer(spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
-                    SectionHeader(titleText)
-                        .padding(.trailing, 34)
-
-                    searchField
-                        .padding(.top, 8)
-
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            if showLibraryOption {
-                                libraryRow
-                                if !rows.isEmpty {
-                                    divider
-                                }
-                            }
-
-                            if rows.isEmpty {
-                                Text("no matching collections")
-                                    .font(Mono.font(size: 11, weight: .semibold))
-                                    .foregroundStyle(theme.textMuted)
-                                    .frame(maxWidth: .infinity, minHeight: 60)
-                            } else {
-                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                    collectionRow(row)
-                                    if index < rows.count - 1 {
-                                        divider
-                                    }
-                                }
-                            }
-                        }
-                        .liquidGlassSurface(
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
-                            shadowRadius: 8,
-                            shadowY: 4
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        ScrollView {
+            VStack(spacing: 0) {
+                if showLibraryOption {
+                    libraryRow
+                    if !rows.isEmpty {
+                        divider
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, 20)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(theme.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
 
-            Button(action: onCancel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(theme.text)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
-                    .liquidGlassSurface(
-                        in: Circle(),
-                        shadowRadius: 12,
-                        shadowY: 6
-                    )
+                if rows.isEmpty {
+                    Text("no matching collections")
+                        .font(Mono.font(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.textMuted)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        collectionRow(row)
+                        if index < rows.count - 1 {
+                            divider
+                        }
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .padding(.top, 14)
-            .padding(.trailing, 14)
-            .accessibilityLabel("Close")
+            // The list sits `DSSheet.contentInset` in from the card's
+            // bottom corners, so it takes the concentric panel radius.
+            .liquidGlassSurface(
+                in: DSSheet.panelShape,
+                shadowRadius: 8,
+                shadowY: 4
+            )
+            .clipShape(DSSheet.panelShape)
+            .padding(.horizontal, DSSheet.contentInset)
+            .padding(.top, 8)
+            .dsSheetBarInset()
+            .padding(.bottom, DSSheet.contentInset)
         }
+        // Keep the scroller on the straight part of the card's edge.
+        .contentMargins(.bottom, DSSheet.cornerRadius / 2, for: .scrollIndicators)
+        .contentMargins(.trailing, 3, for: .scrollIndicators)
+        // Header and filter sit on a Liquid Glass bar the list scrolls up
+        // under, as under a window toolbar. (See `dsSheetScrollHeader`.)
+        .dsSheetScrollHeader {
+            VStack(spacing: 12) {
+                DSSheetHeader(onClose: onCancel) {
+                    Text(titleText)
+                        .font(Sans.font(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.text)
+                }
+                searchField
+                    .padding(.horizontal, DSSheet.contentInset)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .dsSheetCard()
+    }
+
+    private var titleText: String {
+        itemCount == 1 ? "Move 1 Item" : "Move \(itemCount) Items"
     }
 
     private var searchField: some View {
@@ -1914,10 +1924,10 @@ private struct MoveToCollectionCard: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .frame(height: 32)
         .liquidGlassSurface(
-            in: RoundedRectangle(cornerRadius: 7, style: .continuous),
+            in: Capsule(style: .continuous),
             interactive: true,
             shadowRadius: 6,
             shadowY: 3
@@ -2069,4 +2079,59 @@ final class GalleryCardGeometry {
     }
 
     var entries: [PersistentIdentifier: Entry] = [:]
+
+    /// The gallery, its top bar and its new-snippet button, so the morph can
+    /// land under the chrome that covers the cards (see `DetailCardLanding`).
+    var galleryFrame: CGRect = .zero
+    var topBarFrame: CGRect = .zero
+    var newButtonFrame: CGRect = .zero
+    static let newButtonCornerRadius: CGFloat = 12
+
+    /// What the gallery shows of a card — the part not under its chrome — in
+    /// the card's own coordinates.
+    func uncoveredRegion(of id: PersistentIdentifier) -> Path? {
+        guard let card = entries[id]?.frame, let landing = landing(in: .zero) else { return nil }
+        let toCard = { (rect: CGRect) in rect.offsetBy(dx: -card.minX, dy: -card.minY) }
+        var path = Path(toCard(landing.viewport))
+        for cover in landing.covers {
+            path.addRoundedRect(
+                in: toCard(cover),
+                cornerSize: CGSize(
+                    width: min(landing.coverCornerRadius, cover.width / 2),
+                    height: min(landing.coverCornerRadius, cover.height / 2)
+                )
+            )
+        }
+        return path
+    }
+
+    /// What the gallery shows of its cards, in a stage covering `window`.
+    func landing(in window: CGRect) -> DetailCardLanding? {
+        guard galleryFrame.width > 0, galleryFrame.height > 0 else { return nil }
+        let top = max(galleryFrame.minY, topBarFrame.maxY)
+        let viewport = CGRect(
+            x: galleryFrame.minX, y: top,
+            width: galleryFrame.width, height: max(galleryFrame.maxY - top, 0)
+        )
+        let toStage = { (rect: CGRect) in rect.offsetBy(dx: -window.minX, dy: -window.minY) }
+        return DetailCardLanding(
+            viewport: toStage(viewport),
+            covers: newButtonFrame.isEmpty ? [] : [toStage(newButtonFrame)],
+            coverCornerRadius: Self.newButtonCornerRadius
+        )
+    }
 }
+
+/// Clips a card to what lies outside `cutout` — filled even-odd, so the
+/// covers inside the cutout show again. With no cutout it clips nothing:
+/// the rect reaches well past the card and its shadow.
+private struct UnderChromeClip: Shape {
+    var cutout: Path?
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect.insetBy(dx: -1000, dy: -1000))
+        if let cutout { path.addPath(cutout) }
+        return path
+    }
+}
+

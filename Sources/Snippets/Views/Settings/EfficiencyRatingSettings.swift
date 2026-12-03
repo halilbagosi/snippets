@@ -33,7 +33,7 @@ struct EfficiencyRatingSettings: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.text)
                     Spacer(minLength: 12)
-                    Picker("Agent", selection: $settings.agent) {
+                    DSGlassPicker(selection: $settings.agent) {
                         ForEach(Self.ratableAgents) { option in
                             Label {
                                 Text(option.name)
@@ -42,9 +42,17 @@ struct EfficiencyRatingSettings: View {
                             }
                             .tag(option)
                         }
+                    } label: {
+                        settings.agent.logo
+                            .resizable()
+                            .scaledToFit()
+                            .foregroundStyle(settings.agent.color)
+                            .frame(width: 14, height: 14)
+                        Text(settings.agent.name)
+                            .contentTransition(.opacity)
                     }
-                    .labelsHidden()
-                    .fixedSize()
+                    .accessibilityLabel("Agent")
+                    .accessibilityValue(Text(settings.agent.name))
                 }
                 Text(Self.statusLine(agent: settings.agent, path: settings.cliPath))
                     .font(.system(size: 11))
@@ -106,18 +114,21 @@ struct EfficiencyRatingSettings: View {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.text)
+                    .dsCrossfadesLineBreaks()
                 Text(detail)
                     .font(.system(size: 11))
                     .foregroundStyle(theme.textMuted)
+                    .dsCrossfadesLineBreaks()
             }
             Spacer(minLength: 12)
-            Picker(title, selection: selection) {
+            DSGlassPicker(selection: selection) {
                 ForEach(options) { option in
                     Text(option.label).tag(option.value)
                 }
+            } label: {
+                Text(options.first { $0.value == selection.wrappedValue }?.label ?? selection.wrappedValue)
             }
-            .labelsHidden()
-            .fixedSize()
+            .accessibilityLabel(title)
         }
     }
 }

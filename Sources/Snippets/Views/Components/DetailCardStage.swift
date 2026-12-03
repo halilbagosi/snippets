@@ -13,9 +13,22 @@ enum DetailCardPath: Equatable {
     case morph(source: CGRect)
 }
 
-/// The window-wide layer that presents the snippet detail card: a dim over
-/// everything behind it, the card, and — for the morph — a copy of the
-/// gallery card it grows out of and shrinks back into.
+/// What the gallery shows of the card a morph lands in: its scroll viewport,
+/// less the chrome floating over it (the new-snippet button), in the stage's
+/// coordinates. The stage sits above the whole window, so without this a
+/// closing card drew over the status bar and the button until it landed,
+/// then popped behind them; near the gallery it is masked to what the
+/// gallery shows, so it slips under them instead.
+struct DetailCardLanding: Equatable {
+    var viewport: CGRect
+    var covers: [CGRect]
+    var coverCornerRadius: CGFloat
+}
+
+/// The window-wide layer that presents the snippet detail card: the card,
+/// and — for the morph — a copy of the gallery card it grows out of and
+/// shrinks back into. Nothing is drawn behind the card; the presenter blurs
+/// the window under it instead.
 ///
 /// Every frame of the open and close is animated by Core Animation, in the
 /// render server, not by SwiftUI. Profiling showed why that matters: while
@@ -43,7 +56,8 @@ struct DetailCardStage: NSViewRepresentable {
     var collapsedFrame: CGRect
     var expandedFrame: CGRect
     var path: DetailCardPath
-    var dimOpacity: Double
+    /// Only for a morph; see `DetailCardLanding`.
+    var landing: DetailCardLanding?
     var stretch: Double
     var tuning: DetailMotionTuning.Values
     var reduceMotion: Bool
@@ -51,6 +65,11 @@ struct DetailCardStage: NSViewRepresentable {
     var onDismissTap: () -> Void
     /// The open has settled.
     var onOpened: () -> Void
+    /// A morph's close is in place to the eye: the copy is within
+    /// `DetailCardStageView.landedTolerance` of the gallery card and fully
+    /// shows. The gallery can draw its card under its chrome from here, where
+    /// the stage masks the copy out; the stage keeps the rest until it settles.
+    var onLanded: () -> Void = {}
     /// The close has fully finished and the card is off screen.
     var onClosed: () -> Void
 
@@ -61,6 +80,7 @@ struct DetailCardStage: NSViewRepresentable {
     func updateNSView(_ view: DetailCardStageView, context: Context) {
         view.onDismissTap = onDismissTap
         view.onOpened = onOpened
+        view.onLanded = onLanded
         view.onClosed = onClosed
         view.update(
             card: card,
@@ -71,9 +91,9 @@ struct DetailCardStage: NSViewRepresentable {
             collapsedFrame: collapsedFrame,
             expandedFrame: expandedFrame,
             path: path,
+            landing: landing,
             isOpen: isOpen,
             openToken: openToken,
-            dimOpacity: dimOpacity,
             stretch: stretch,
             tuning: tuning,
             reduceMotion: reduceMotion
@@ -182,9 +202,9 @@ final class StageCardContainer: NSView {
 final class DetailCardStageView: NSView {
     var onDismissTap: () -> Void = {}
     var onOpened: () -> Void = {}
+    var onLanded: () -> Void = {}
     var onClosed: () -> Void = {}
 
-    private let dimLayer = CALayer()
     private let cardContainer = StageCardContainer()
     private let copyContainer = StageCardContainer()
 
@@ -196,16 +216,24 @@ final class DetailCardStageView: NSView {
     private var lastIsMorph = false
     private var isOpen = false
     private var openToken = 0
-    private var dimTarget: Double = 0
 
     // Animated values, each a spring track the keyframes are sampled from.
     private var progress = Track(value: 0)
     private var cardOpacity = Track(value: 0)
     private var copyOpacity = Track(value: 0)
-    private var dim = Track(value: 0)
     private var stretchAmount = Track(value: 0)
 
+    /// Masks the stage near the gallery: `landingClip` is what the gallery
+    /// shows, and `landingReveal` covers everything else with an opacity
+    /// that grows with the card's distance from the gallery, so the parts
+    /// over the gallery's chrome fade out as the card lands.
+    private var landing: DetailCardLanding?
+    private let landingMask = CALayer()
+    private let landingClip = CAShapeLayer()
+    private let landingReveal = CALayer()
+
     private var settleWork: DispatchWorkItem?
+    private var landedWork: DispatchWorkItem?
     private let cardContent = StageCardContent()
     private var rootLayout: DetailStageLayout?
     private var layoutModel = DetailStageLayout()
@@ -215,13 +243,15 @@ final class DetailCardStageView: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.addSublayer(dimLayer)
-        dimLayer.backgroundColor = NSColor.black.cgColor
-        dimLayer.opacity = 0
         addSubview(cardContainer)
         addSubview(copyContainer)
         cardContainer.isHidden = true
         copyContainer.isHidden = true
+        landingClip.fillColor = NSColor.black.cgColor
+        landingClip.fillRule = .evenOdd
+        landingReveal.backgroundColor = NSColor.black.cgColor
+        landingMask.addSublayer(landingClip)
+        landingMask.addSublayer(landingReveal)
     }
 
     @available(*, unavailable)
@@ -229,14 +259,35 @@ final class DetailCardStageView: NSView {
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        dimLayer.frame = bounds
-        CATransaction.commit()
         // The card's host covers the whole stage and SwiftUI places the card
         // inside it; moving or resizing the card is then a transform on this
         // container, never a resize of the host.
         cardContainer.frame = bounds
+        layoutLandingMask()
+    }
+
+    private func layoutLandingMask() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        landingMask.frame = bounds
+        landingClip.frame = bounds
+        landingReveal.frame = bounds
+        // No flip of its own: AppKit flips this view's layer, and a mask is
+        // laid out in the coordinates of the layer it masks, so the rects
+        // are already top-left like SwiftUI's.
+        let path = CGMutablePath()
+        if let landing {
+            path.addRect(landing.viewport)
+            for cover in landing.covers {
+                path.addRoundedRect(
+                    in: cover,
+                    cornerWidth: min(landing.coverCornerRadius, cover.width / 2),
+                    cornerHeight: min(landing.coverCornerRadius, cover.height / 2)
+                )
+            }
+        }
+        landingClip.path = path
+        CATransaction.commit()
     }
 
     // MARK: Events
@@ -259,7 +310,7 @@ final class DetailCardStageView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // Swallowed while the card is open, as the dimmed gallery was.
+        // Swallowed while the card is open, as the blurred gallery was.
     }
 
     // MARK: Updates
@@ -273,9 +324,9 @@ final class DetailCardStageView: NSView {
         collapsedFrame: CGRect,
         expandedFrame: CGRect,
         path newPath: DetailCardPath,
+        landing newLanding: DetailCardLanding?,
         isOpen newIsOpen: Bool,
         openToken newToken: Int,
-        dimOpacity: Double,
         stretch: Double,
         tuning: DetailMotionTuning.Values,
         reduceMotion: Bool
@@ -309,15 +360,17 @@ final class DetailCardStageView: NSView {
         if case .morph(let source) = newPath {
             copyContainer.frame = source
         }
+        if newLanding != landing {
+            landing = newLanding
+            layoutLandingMask()
+        }
         cardFrame = layout.cardFrame
 
-        let newDim = newIsOpen ? dimOpacity : 0
-        let targetChanged = newIsOpen != isOpen || newToken != openToken || newDim != dimTarget
+        let targetChanged = newIsOpen != isOpen || newToken != openToken
         guard targetChanged else { return }
         let restart = newIsOpen && (newToken != openToken) && !isOpen
         isOpen = newIsOpen
         openToken = newToken
-        dimTarget = newDim
         animate(restartFromClosed: restart, stretch: stretch, tuning: tuning, reduceMotion: reduceMotion)
     }
 
@@ -346,14 +399,19 @@ final class DetailCardStageView: NSView {
         }
 
         let slow = tuning.slowMotion
+        // Close enough to call a track done: about a pixel of travel for the
+        // motion, an invisible step for the fades.
+        let progressTolerance = Self.pixelTolerance / max(travel(), 1)
+        let stretchTolerance = Self.pixelTolerance / max(cardFrame.height, 1)
+        let opacityTolerance = 0.01
         if isOpen {
-            progress.retarget(to: 1, duration: (isMorph ? tuning.morphInDuration : tuning.zoomInDuration) * slow, at: now)
-            stretchAmount.retarget(to: stretch, duration: (isMorph ? tuning.morphInDuration : tuning.zoomInDuration) * slow, at: now)
-            cardOpacity.retarget(to: 1, duration: (isMorph ? tuning.morphFadeInDuration : tuning.fadeInDuration) * slow, at: now)
-            copyOpacity.retarget(to: 0, duration: tuning.morphCardFadeOutDuration * slow, at: now)
+            progress.retarget(to: 1, duration: (isMorph ? tuning.morphInDuration : tuning.zoomInDuration) * slow, at: now, tolerance: progressTolerance)
+            stretchAmount.retarget(to: stretch, duration: (isMorph ? tuning.morphInDuration : tuning.zoomInDuration) * slow, at: now, tolerance: stretchTolerance)
+            cardOpacity.retarget(to: 1, duration: (isMorph ? tuning.morphFadeInDuration : tuning.fadeInDuration) * slow, at: now, tolerance: opacityTolerance)
+            copyOpacity.retarget(to: 0, duration: tuning.morphCardFadeOutDuration * slow, at: now, tolerance: opacityTolerance)
         } else {
-            progress.retarget(to: reduceMotion ? 1 : 0, duration: (isMorph ? tuning.morphOutDuration : tuning.zoomOutDuration) * slow, at: now)
-            stretchAmount.retarget(to: 0, duration: (isMorph ? tuning.morphOutDuration : tuning.zoomOutDuration) * slow, at: now)
+            progress.retarget(to: reduceMotion ? 1 : 0, duration: (isMorph ? tuning.morphOutDuration : tuning.zoomOutDuration) * slow, at: now, tolerance: progressTolerance)
+            stretchAmount.retarget(to: 0, duration: (isMorph ? tuning.morphOutDuration : tuning.zoomOutDuration) * slow, at: now, tolerance: stretchTolerance)
             // A morph hands over late: the card keeps its own content while
             // it shrinks, and cross-fades into the gallery card only near the
             // end, as an app closes back into its icon. Handing over at once
@@ -362,24 +420,75 @@ final class DetailCardStageView: NSView {
             // open turns its fades round at once, carrying their speed.
             let atRest = cardOpacity.value(at: now) >= 1 && copyOpacity.value(at: now) <= 0
             let handover = isMorph && atRest ? now + tuning.morphCloseHandoverDelay * slow : now
-            cardOpacity.retarget(to: 0, duration: (isMorph ? tuning.morphFadeOutDuration : tuning.fadeOutDuration) * slow, at: handover)
-            copyOpacity.retarget(to: isMorph ? 1 : 0, duration: tuning.morphCardFadeInDuration * slow, at: handover)
+            cardOpacity.retarget(to: 0, duration: (isMorph ? tuning.morphFadeOutDuration : tuning.fadeOutDuration) * slow, at: handover, tolerance: opacityTolerance)
+            copyOpacity.retarget(to: isMorph ? 1 : 0, duration: tuning.morphCardFadeInDuration * slow, at: handover, tolerance: opacityTolerance)
         }
-        dim.retarget(to: dimTarget, duration: 0.3 * slow, at: now)
 
         lastIsMorph = isMorph
         applyKeyframes(from: now, isMorph: isMorph)
         scheduleSettle(now: now)
     }
 
-    private var allTracks: [Track] { [progress, cardOpacity, copyOpacity, dim, stretchAmount] }
+    private var allTracks: [Track] { [progress, cardOpacity, copyOpacity, stretchAmount] }
+
+    /// How far from its target, in points, the card counts as there.
+    private static let pixelTolerance: CGFloat = 1.5
+
+    /// How far, in points, the card's farthest edge moves over the whole
+    /// trip, which turns `pixelTolerance` into a fraction of the trip.
+    private func travel() -> CGFloat {
+        let to = cardFrame
+        switch path {
+        case .morph(let from):
+            return max(
+                abs(from.minX - to.minX), abs(from.maxX - to.maxX),
+                abs(from.minY - to.minY), abs(from.maxY - to.maxY)
+            )
+        case .zoom(let anchor, let startScale):
+            let shrink = 1 - min(max(startScale, 0), 1)
+            return max(anchor.x, to.width - anchor.x, anchor.y, to.height - anchor.y) * shrink
+        }
+    }
 
     private func scheduleSettle(now: CFTimeInterval) {
         settleWork?.cancel()
-        let settle = allTracks.map(\.endTime).max().map { max($0 - now, 0) } ?? 0
+        landedWork?.cancel()
+        let end = allTracks.map(\.endTime).max() ?? now
         let work = DispatchWorkItem { [weak self] in self?.settled() }
         settleWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + settle, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(end - now, 0), execute: work)
+
+        // The parts of the card under the gallery's bars and new-snippet
+        // button are masked out of the stage, so they stayed empty from the
+        // moment the card visibly landed until the settle handed back to the
+        // gallery. Hand those parts over as soon as the card is in place.
+        guard !isOpen, lastIsMorph, landing != nil else { return }
+        let landed = landedTime(until: end)
+        let landing = DispatchWorkItem { [weak self] in self?.onLanded() }
+        landedWork = landing
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(landed - now, 0), execute: landing)
+    }
+
+    /// How far, in points, the closing copy may still be from the gallery
+    /// card when the gallery takes over the parts under its chrome — the
+    /// most the two halves can be out of line, closing to nothing.
+    private static let landedTolerance: CGFloat = 8
+
+    /// The first moment from which the closing copy stays within
+    /// `landedTolerance` of the gallery card and fully shows, with the detail
+    /// card faded out.
+    private func landedTime(until end: CFTimeInterval) -> CFTimeInterval {
+        let tolerance = Double(Self.landedTolerance / max(travel(), 1))
+        func landed(_ t: CFTimeInterval) -> Bool {
+            abs(progress.value(at: t)) <= tolerance
+                && copyOpacity.value(at: t) >= 0.99
+                && cardOpacity.value(at: t) <= 0.01
+        }
+        let step = 1.0 / 240
+        let now = CACurrentMediaTime()
+        var t = end
+        while t - step > now, landed(t - step) { t -= step }
+        return t
     }
 
     /// The preview expanding or collapsing. SwiftUI animates the card's
@@ -408,12 +517,15 @@ final class DetailCardStageView: NSView {
         progress.shift(by: delta)
         cardOpacity.shift(by: delta)
         copyOpacity.shift(by: delta)
-        dim.shift(by: delta)
         stretchAmount.shift(by: delta)
         scheduleSettle(now: CACurrentMediaTime())
     }
 
     private func settled() {
+        landedWork?.cancel()
+        // At rest the card is either open, far from the gallery, or gone:
+        // the mask has nothing left to hide and only costs an offscreen pass.
+        layer?.mask = nil
         if isOpen {
             onOpened()
         } else {
@@ -435,7 +547,7 @@ final class DetailCardStageView: NSView {
         var copyTransforms: [NSValue] = []
         var cardOpacities: [NSNumber] = []
         var copyOpacities: [NSNumber] = []
-        var dims: [NSNumber] = []
+        var reveals: [NSNumber] = []
         for i in 0...steps {
             let t = start + duration * Double(i) / Double(steps)
             let p = progress.value(at: t)
@@ -445,7 +557,7 @@ final class DetailCardStageView: NSView {
             copyTransforms.append(NSValue(caTransform3D: copyT))
             cardOpacities.append(NSNumber(value: min(max(cardOpacity.value(at: t), 0), 1)))
             copyOpacities.append(NSNumber(value: min(max(copyOpacity.value(at: t), 0), 1)))
-            dims.append(NSNumber(value: min(max(dim.value(at: t), 0), 1)))
+            reveals.append(NSNumber(value: Self.landingReveal(progress: p)))
         }
 
         func keyframes(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {
@@ -479,10 +591,27 @@ final class DetailCardStageView: NSView {
             copyHostLayer?.add(keyframes("opacity", copyOpacities), forKey: "stage.opacity")
         }
 
-        dimLayer.opacity = dims.last!.floatValue
-        dimLayer.add(keyframes("opacity", dims), forKey: "stage.opacity")
+        if isMorph, landing != nil {
+            layer?.mask = landingMask
+            landingReveal.opacity = reveals.last!.floatValue
+            landingReveal.add(keyframes("opacity", reveals), forKey: "stage.reveal")
+        } else {
+            layer?.mask = nil
+        }
+
         CATransaction.commit()
         DispatchQueue.main.async { [weak self] in self?.realign(expected: start) }
+    }
+
+    /// How much of the card shows outside what the gallery shows, by how
+    /// far the card is along its trip: none at the gallery card, all of it
+    /// from `landingRevealEnd` on, eased in between so the parts over the
+    /// gallery's chrome fade as the card closes in rather than cut off.
+    private static let landingRevealEnd = 0.45
+
+    private static func landingReveal(progress p: Double) -> Double {
+        let x = min(max(p / landingRevealEnd, 0), 1)
+        return x * x * (3 - 2 * x)
     }
 
     /// The card's and the copy's transforms at one point of the trip.
@@ -540,41 +669,61 @@ final class DetailCardStageView: NSView {
 /// One animated value on a bounce-free spring that can be retargeted at any
 /// moment, carrying its current velocity into the new target — so a close
 /// mid-open turns round smoothly.
+///
+/// A spring creeps the last sliver of its way for a long time: the card
+/// looked landed a good tenth of a second before its spring settled, and
+/// everything waiting on the settle — the gallery card reappearing under the
+/// bars and the new-snippet button — came that much late. So a track ends
+/// once it is within `tolerance` of its target, with that last sliver folded
+/// into the whole trip (spread evenly from start to end) so it still arrives
+/// exactly, without a jump.
 private struct Track {
     private var from: Double
     private var to: Double
     private var startTime: CFTimeInterval = 0
     private var initialVelocity: Double = 0
     private var spring = Spring(duration: 0.3, bounce: 0)
+    /// How long after `startTime` the track ends, and how far from `to` the
+    /// raw spring still is then.
+    private var cutoff: CFTimeInterval = 0
+    private var residual: Double = 0
 
     init(value: Double) {
         from = value
         to = value
     }
 
+    private var isMoving: Bool { from != to || initialVelocity != 0 }
+
     var endTime: CFTimeInterval {
-        from == to && initialVelocity == 0 ? startTime : startTime + spring.settlingDuration
+        isMoving ? startTime + cutoff : startTime
     }
 
     func value(at time: CFTimeInterval) -> Double {
-        guard from != to || initialVelocity != 0 else { return to }
+        guard isMoving else { return to }
         let elapsed = max(time - startTime, 0)
-        if elapsed >= spring.settlingDuration { return to }
-        return from + spring.value(target: to - from, initialVelocity: initialVelocity, time: elapsed)
+        if elapsed >= cutoff { return to }
+        return rawValue(elapsed) - residual * elapsed / cutoff
     }
 
     func velocity(at time: CFTimeInterval) -> Double {
-        guard from != to || initialVelocity != 0 else { return 0 }
+        guard isMoving else { return 0 }
         let elapsed = max(time - startTime, 0)
-        if elapsed >= spring.settlingDuration { return 0 }
-        return spring.velocity(target: to - from, initialVelocity: initialVelocity, time: elapsed)
+        if elapsed >= cutoff { return 0 }
+        return spring.velocity(target: to - from, initialVelocity: initialVelocity, time: elapsed) - residual / cutoff
+    }
+
+    private func rawValue(_ elapsed: CFTimeInterval) -> Double {
+        from + spring.value(target: to - from, initialVelocity: initialVelocity, time: elapsed)
     }
 
     mutating func shift(by delta: CFTimeInterval) {
         startTime += delta
     }
 
-    mutating func retarget(to target: Double, duration: Double, at time: CFTimeInterval) {
+    /// - Parameter tolerance: how close to `target` counts as there, in the
+    ///   track's own units; 0 runs the spring until it settles.
+    mutating func retarget(to target: Double, duration: Double, at time: CFTimeInterval, tolerance: Double = 0) {
         let current = value(at: time)
         let velocity = velocity(at: time)
         from = current
@@ -582,5 +731,17 @@ private struct Track {
         startTime = time
         initialVelocity = velocity
         spring = Spring(duration: max(duration, 0.01), bounce: 0)
+
+        let settling = spring.settlingDuration
+        cutoff = settling
+        residual = 0
+        guard tolerance > 0, isMoving else { return }
+        // The last moment the spring is still farther out than `tolerance`;
+        // it ends one step after.
+        let step = 1.0 / 240
+        var t = settling
+        while t > step, abs(rawValue(t - step) - to) <= tolerance { t -= step }
+        cutoff = max(t, step)
+        residual = rawValue(cutoff) - to
     }
 }

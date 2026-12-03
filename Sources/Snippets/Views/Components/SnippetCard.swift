@@ -84,11 +84,10 @@ struct SnippetCard: View {
     }
 
     @ViewBuilder
-    private func copyButton(theme: Theme, languageAccent: Color) -> some View {
-        let fgColor = colorScheme == .dark ? .white : languageAccent.blended(with: .black, ratio: 0.45)
-        let strokeColor = languageAccent.saturation(3.0).brightness(colorScheme == .dark ? 0.22 : -0.15).opacity(0.50)
-        let fillColor = languageAccent.saturation(2.5).brightness(0.15).opacity(colorScheme == .dark ? 0.20 : 0.12)
-        
+    private func copyButton(theme: Theme, language: SupportedLanguage) -> some View {
+        // The language badge's colours, so the two chips side by side match.
+        let colors = LanguageBadge.chipColors(for: language, scheme: colorScheme)
+
         Button(action: performCopy) {
             HStack(spacing: 5) {
                 Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
@@ -100,13 +99,13 @@ struct SnippetCard: View {
             }
             .padding(.horizontal, 7)
             .frame(height: LanguageBadge.compactHeight)
-            .foregroundStyle(didCopy ? (colorScheme == .dark ? .white : languageAccent) : fgColor)
+            .foregroundStyle(colors.foreground)
             .background {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(didCopy ? languageAccent.opacity(colorScheme == .dark ? 0.40 : 0.25) : fillColor)
+                    .fill(didCopy ? colors.accent.opacity(colorScheme == .dark ? 0.40 : 0.25) : colors.fill)
                     .overlay {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .stroke(didCopy ? languageAccent.opacity(0.8) : strokeColor, lineWidth: 1)
+                            .stroke(didCopy ? colors.accent.opacity(0.8) : colors.stroke, lineWidth: 1)
                     }
             }
             .contentShape(Rectangle())
@@ -117,12 +116,11 @@ struct SnippetCard: View {
     }
 
     /// Footer chip toggling the connected-snippet stack. Same metrics and
-    /// color recipe as `copyButton` so the footer chips read as one family.
+    /// colours as the language badge and `copyButton` so the footer chips
+    /// read as one family.
     @ViewBuilder
-    private func linkedChip(theme: Theme, languageAccent: Color) -> some View {
-        let fgColor = colorScheme == .dark ? .white : languageAccent.blended(with: .black, ratio: 0.45)
-        let strokeColor = languageAccent.saturation(3.0).brightness(colorScheme == .dark ? 0.22 : -0.15).opacity(0.50)
-        let fillColor = languageAccent.saturation(2.5).brightness(0.15).opacity(colorScheme == .dark ? 0.20 : 0.12)
+    private func linkedChip(theme: Theme, language: SupportedLanguage) -> some View {
+        let colors = LanguageBadge.chipColors(for: language, scheme: colorScheme)
 
         Button { onToggleStack?() } label: {
             HStack(spacing: 5) {
@@ -139,13 +137,13 @@ struct SnippetCard: View {
             }
             .padding(.horizontal, 7)
             .frame(height: LanguageBadge.compactHeight)
-            .foregroundStyle(fgColor)
+            .foregroundStyle(colors.foreground)
             .background {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(isStackExpanded ? languageAccent.opacity(colorScheme == .dark ? 0.40 : 0.25) : fillColor)
+                    .fill(isStackExpanded ? colors.accent.opacity(colorScheme == .dark ? 0.40 : 0.25) : colors.fill)
                     .overlay {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .stroke(isStackExpanded ? languageAccent.opacity(0.8) : strokeColor, lineWidth: 1)
+                            .stroke(isStackExpanded ? colors.accent.opacity(0.8) : colors.stroke, lineWidth: 1)
                     }
             }
             .contentShape(Rectangle())
@@ -308,7 +306,8 @@ struct SnippetCard: View {
                                 .padding(DSToken.Spacing.sm)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .background(theme.canvasDeep)
+                        // See-through, like the detail card's code panel.
+                        .background(theme.codeWell)
                     }
                 }
                 // Preview area is locked to 16:9 so image/video attachments keep a
@@ -352,7 +351,7 @@ struct SnippetCard: View {
                     .font(Mono.font(size: 10, weight: .semibold))
                     .foregroundStyle(theme.textMuted)
                 }
-                copyButton(theme: theme, languageAccent: languageAccent)
+                copyButton(theme: theme, language: language)
                 Button {
                     withAnimation(DSToken.Motion.toggle) {
                         snippet.isFavorite.toggle()
@@ -371,7 +370,7 @@ struct SnippetCard: View {
                 .buttonStyle(.plain)
                 .help(snippet.isFavorite ? "Remove from favorites" : "Add to favorites")
                 if linkedCount > 0 {
-                    linkedChip(theme: theme, languageAccent: languageAccent)
+                    linkedChip(theme: theme, language: language)
                 }
                 // The trailing label takes what is left *after* the badge,
                 // buttons and chips have their natural widths (priority -1),

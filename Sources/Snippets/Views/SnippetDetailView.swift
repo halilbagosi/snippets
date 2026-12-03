@@ -145,29 +145,19 @@ struct SnippetDetailView: View {
                 }
             }
             if !expanded {
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(theme.text)
-                        .frame(width: Self.cornerButtonSize, height: Self.cornerButtonSize)
-                        .contentShape(Circle())
-                        .liquidGlassSurface(
-                            in: Circle(),
-                            interactive: true,
-                            borderOpacity: 0,
-                            shadowRadius: 0,
-                            shadowY: 0,
-                            drawsFills: false
-                        )
-                }
-                .buttonStyle(GlassPressButtonStyle())
+                // The sheets' corner button, so every floating card closes
+                // with the same control.
+                DSSheetCornerButton(
+                    systemImage: "xmark",
+                    accessibilityLabel: "Close snippet",
+                    action: onClose
+                )
                 // Escape closes the card. Hidden while the preview is
                 // expanded, when Escape belongs to the expand button and
                 // collapses the preview first.
                 .keyboardShortcut(.cancelAction)
                 .padding(.top, Self.cornerButtonInset)
                 .padding(.trailing, Self.cornerButtonInset)
-                .accessibilityLabel("Close snippet")
                 .transition(.opacity)
             }
 
@@ -357,13 +347,14 @@ struct SnippetDetailView: View {
     private static let codeMinHeight: CGFloat = 240
     private static let codeMaxHeight: CGFloat = 520
 
-    /// The close and back buttons: 30pt circles (`BackButton.circle` matches)
-    /// inset this far from the card's corners.
-    private static let cornerButtonSize: CGFloat = 30
-    private static let cornerButtonInset: CGFloat = 14
+    /// The close and back buttons (`DSSheetCornerButton`, and
+    /// `BackButton.circle` to match) sit this far in from the card's corners.
+    /// Shared with the new/edit sheets and the move sheet (`DSSheet`), so
+    /// every floating card has the same corner geometry.
+    private static let cornerButtonInset: CGFloat = DSSheet.buttonInset
     /// The card's radius, concentric with those corner buttons: the circle's
     /// centre is the corner arc's centre (radius = inset + button radius).
-    static let cardCornerRadius: CGFloat = cornerButtonInset + cornerButtonSize / 2
+    static let cardCornerRadius: CGFloat = DSSheet.cornerRadius
 
     /// Margin around the preview inside the expanded card.
     private static let expandedInset: CGFloat = 12
@@ -1522,10 +1513,21 @@ struct HighlightedCodeView: NSViewRepresentable {
         scrollView.verticalRulerView = ruler
         scrollView.hasVerticalRuler = true
         scrollView.rulersVisible = true
-        scrollView.contentView.scroll(to: .zero)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        Self.scrollToStart(scrollView)
 
         return scrollView
+    }
+
+    /// Shows the first line from its first character. The line-number ruler
+    /// lies over the clip view, whose bounds start left of zero to clear it,
+    /// so a raw `scroll(to: .zero)` — which doesn't clamp — tucked the first
+    /// characters under the gutter whenever the code arrived after the view
+    /// was laid out. Clamping the farthest top-left point gives the true start.
+    private static func scrollToStart(_ scrollView: NSScrollView) {
+        let clip = scrollView.contentView
+        let farTopLeft = NSRect(origin: NSPoint(x: -1e6, y: -1e6), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(farTopLeft).origin)
+        scrollView.reflectScrolledClipView(clip)
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
@@ -1554,8 +1556,7 @@ struct HighlightedCodeView: NSViewRepresentable {
             ruler.needsDisplay = true
         }
         if codeChanged {
-            nsView.contentView.scroll(to: .zero)
-            nsView.reflectScrolledClipView(nsView.contentView)
+            Self.scrollToStart(nsView)
         }
     }
 
