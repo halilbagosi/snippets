@@ -100,6 +100,7 @@ struct LicenseAgreementPrompt: View {
 private struct LicenseAgreementGate: ViewModifier {
     @Environment(LicenseAgreement.self) private var agreement
     @Environment(Onboarding.self) private var onboarding
+    @Environment(WhatsNew.self) private var whatsNew
 
     func body(content: Content) -> some View {
         @Bindable var agreement = agreement
@@ -108,7 +109,12 @@ private struct LicenseAgreementGate: ViewModifier {
             // for the same reason the tour is.
             .task { agreement.presentIfNeeded() }
             .sheet(isPresented: $agreement.isPresented, onDismiss: {
-                if agreement.isAccepted { onboarding.presentIfNeeded() }
+                // An existing user asked to accept new terms goes on to
+                // the release's news instead of the tour they have taken.
+                if agreement.isAccepted {
+                    onboarding.presentIfNeeded()
+                    whatsNew.presentIfNeeded(hasCompletedOnboarding: onboarding.hasCompleted)
+                }
             }) {
                 LicenseAgreementPrompt()
             }
