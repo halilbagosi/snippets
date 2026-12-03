@@ -185,6 +185,7 @@ struct SnippetsApp: App {
     @State private var appearanceSettings = AppearanceSettings()
     @State private var previewTrust: PreviewTrust
     @State private var onboarding = Onboarding()
+    @State private var whatsNew = WhatsNew()
     @State private var licenseAgreement = LicenseAgreement()
 
     init() {
@@ -205,6 +206,7 @@ struct SnippetsApp: App {
                 .onboardingTour()
                 .licenseAgreementGate()
                 .environment(onboarding)
+                .environment(whatsNew)
                 .environment(licenseAgreement)
                 .environment(environment)
                 .environment(appearanceSettings)
@@ -235,7 +237,7 @@ struct SnippetsApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) { }
-            HelpCommands(onboarding: onboarding)
+            HelpCommands(onboarding: onboarding, whatsNew: whatsNew)
             TransferCommands()
             #if !APP_STORE
             UpdateCommands()

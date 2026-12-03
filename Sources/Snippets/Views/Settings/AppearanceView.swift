@@ -69,6 +69,7 @@ struct AppearanceView: View {
                 #endif
             case .appearance:
                 schemeCard
+                backgroundCard
                 effectsCard
                 accentCard
             }
@@ -107,6 +108,17 @@ struct AppearanceView: View {
         }
     }
 
+    /// The gallery's background: the drifting gradient, Clear Mode or
+    /// Focused Mode. One choice, so the two modes can never both be on.
+    private var backgroundCard: some View {
+        glassCard {
+            sectionLabel("Background")
+
+            GalleryBackgroundPicker()
+                .frame(maxWidth: .infinity)
+        }
+    }
+
     // MARK: - Effects
 
     private var effectsCard: some View {
@@ -114,26 +126,6 @@ struct AppearanceView: View {
 
         return glassCard {
             sectionLabel("Effects")
-
-            behaviorRow(
-                icon: "scope",
-                title: "Focused Mode",
-                caption: "Hide the animated color gradient behind the gallery",
-                isOn: $settings.focusedMode
-            )
-
-            Divider().opacity(0.5)
-
-            // Exclusive with Focused Mode: turning one on turns the other
-            // off (`AppearanceSettings`).
-            behaviorRow(
-                icon: "drop",
-                title: "Clear Mode",
-                caption: "Blur the desktop behind the gallery instead of the color gradient",
-                isOn: $settings.clearMode
-            )
-
-            Divider().opacity(0.5)
 
             behaviorRow(
                 icon: "cursorarrow.motionlines",
