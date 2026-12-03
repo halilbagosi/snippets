@@ -197,8 +197,6 @@ struct SnippetsApp: App {
     }
 
     static let mainWindowID = "main"
-    /// Fits a 14" display with the Dock showing.
-    static let settingsDefaultHeight: CGFloat = 620
 
     var body: some Scene {
         WindowGroup(id: SnippetsApp.mainWindowID) {
@@ -262,10 +260,8 @@ struct SnippetsApp: App {
                 .environment(previewTrust)
                 .environment(onboarding)
         }
-        // Height is the user's, down to SettingsView's minimum; the panes
-        // scroll inside it.
-        .defaultSize(width: 520, height: SnippetsApp.settingsDefaultHeight)
-        .windowResizability(.contentMinSize)
+        // A fixed size (`SettingsView.windowSize`); the panes scroll inside it.
+        .windowResizability(.contentSize)
 
         Window("Third-Party Notices", id: ThirdPartyNoticesView.windowID) {
             ThirdPartyNoticesView()

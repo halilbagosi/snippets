@@ -200,9 +200,6 @@ struct CodeEditor: NSViewRepresentable {
 final class LineNumberRulerView: NSRulerView {
     /// Wide enough for three-digit line numbers with the 8pt right margin.
     static let thickness: CGFloat = 36
-    /// The gutter keeps the theme's deep canvas tint, so it still reads
-    /// apart from the code, but lets the card's material show through.
-    static let fillOpacity: CGFloat = 0.5
 
     private weak var textView: NSTextView?
     private var theme: Theme
@@ -237,7 +234,9 @@ final class LineNumberRulerView: NSRulerView {
     override var isOpaque: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(theme.canvasDeep).withAlphaComponent(Self.fillOpacity).setFill()
+        // `codeWell`: still reads apart from the code, but lets the card's
+        // material show through.
+        NSColor(theme.codeWell).setFill()
         bounds.fill(using: .copy)
 
         let borderColor = NSColor(theme.border)
