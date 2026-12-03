@@ -124,6 +124,17 @@ struct AppearanceView: View {
 
             Divider().opacity(0.5)
 
+            // Exclusive with Focused Mode: turning one on turns the other
+            // off (`AppearanceSettings`).
+            behaviorRow(
+                icon: "drop",
+                title: "Clear Mode",
+                caption: "Blur the desktop behind the gallery instead of the color gradient",
+                isOn: $settings.clearMode
+            )
+
+            Divider().opacity(0.5)
+
             behaviorRow(
                 icon: "cursorarrow.motionlines",
                 title: "Disable Hover Effects",
@@ -181,6 +192,12 @@ struct AppearanceView: View {
         }
     }
 
+    private static let collectionDeleteOptions: [(value: String, title: String)] = [
+        ("ask", "Ask every time"),
+        ("collectionOnly", "Delete Collection only"),
+        ("collectionAndContents", "Delete Collection & contents"),
+    ]
+
     private func behaviorPickerRow(icon: String, title: String, caption: String, selection: Binding<String>) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
@@ -198,22 +215,22 @@ struct AppearanceView: View {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.text)
+                    .dsCrossfadesLineBreaks()
                 Text(caption)
                     .font(.system(size: 11))
                     .foregroundStyle(theme.textMuted)
+                    .dsCrossfadesLineBreaks()
             }
 
             Spacer(minLength: 12)
 
-            Picker("", selection: selection) {
-                Text("Ask every time").tag("ask")
-                Text("Delete Collection only").tag("collectionOnly")
-                Text("Delete Collection & contents").tag("collectionAndContents")
+            DSGlassPicker(selection: selection) {
+                ForEach(Self.collectionDeleteOptions, id: \.value) { option in
+                    Text(option.title).tag(option.value)
+                }
+            } label: {
+                Text(Self.collectionDeleteOptions.first { $0.value == selection.wrappedValue }?.title ?? "Ask every time")
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .frame(width: 180)
-            .tint(theme.safeAccentText(accent))
         }
     }
 
@@ -451,47 +468,30 @@ struct AgentSetupPicker: View {
     @Environment(\.controlSize) private var controlSize
     @Environment(\.isEnabled) private var isEnabled
 
-    /// One capsule for both controls. The system draws a glass menu with
-    /// less padding than a glass button, so styled by the system the two sat
-    /// at different heights side by side.
-    private var height: CGFloat { controlSize == .small || controlSize == .mini ? 24 : 30 }
-    private var fontSize: CGFloat { controlSize == .small || controlSize == .mini ? 12 : 13 }
+    /// One capsule for both controls, so they sit at one height side by side.
+    private var metrics: DSGlassCapsuleMetrics { DSGlassCapsuleMetrics(controlSize) }
 
     var body: some View {
         HStack(spacing: 6) {
-            Menu {
-                Picker("Agent", selection: $client) {
-                    ForEach(AgentClient.allCases) { option in
-                        Label {
-                            Text(option.name)
-                            if let detail = option.detail { Text(detail) }
-                        } icon: {
-                            option.logo
-                        }
-                        .tag(option)
+            DSGlassPicker(selection: $client) {
+                ForEach(AgentClient.allCases) { option in
+                    Label {
+                        Text(option.name)
+                        if let detail = option.detail { Text(detail) }
+                    } icon: {
+                        option.logo
                     }
+                    .tag(option)
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
             } label: {
-                HStack(spacing: 6) {
-                    client.logo
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(client.color)
-                        .frame(width: 14, height: 14)
-                    Text(client.name)
-                        .contentTransition(.opacity)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: fontSize - 3, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .chrome(height: height, fontSize: fontSize, isEnabled: isEnabled)
+                client.logo
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(client.color)
+                    .frame(width: metrics.iconSize, height: metrics.iconSize)
+                Text(client.name)
+                    .contentTransition(.opacity)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
             .accessibilityLabel("Agent")
             .accessibilityValue(Text(client.name))
 
@@ -519,7 +519,7 @@ struct AgentSetupPicker: View {
                 .scaledToFit()
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : copies)
-                .frame(width: 14, height: 14)
+                .frame(width: metrics.iconSize, height: metrics.iconSize)
             // Both words always laid out and swapped by opacity rather than
             // morphed: the text morph drew each word in a layer of its own,
             // which outlined the text with a faint box. Only the showing
@@ -532,7 +532,7 @@ struct AgentSetupPicker: View {
             .clipped()
         }
         .foregroundStyle(copied ? Color.green : Color.primary)
-        .chrome(height: height, fontSize: fontSize, isEnabled: isEnabled)
+        .dsGlassCapsule(metrics, isEnabled: isEnabled)
     }
 
     private func copy() {
@@ -565,26 +565,6 @@ private struct WidthOfSelection: Layout {
         for subview in subviews {
             subview.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
         }
-    }
-}
-
-private extension View {
-    /// The agent picker's capsule: a fixed height, so its two halves match.
-    func chrome(height: CGFloat, fontSize: CGFloat, isEnabled: Bool) -> some View {
-        font(.system(size: fontSize, weight: .medium))
-            .padding(.horizontal, height * 0.42)
-            .frame(height: height)
-            .contentShape(Capsule())
-            // Glass behind the label, not around it: a label inside
-            // `glassEffect` is composited into the glass, and while the Copy
-            // button's text and symbol swap, the swapping content showed as
-            // a dark box inside the capsule.
-            .background {
-                Capsule()
-                    .fill(.clear)
-                    .glassEffect(.regular.interactive(), in: Capsule())
-            }
-            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 

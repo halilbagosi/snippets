@@ -29,6 +29,7 @@ struct SnippetEditorView: View {
     @State private var validationShake: Bool = false
     @State private var isAddingConnection: Bool = false
     @State private var connectionSearch: String = ""
+    @State private var showsAllCollections: Bool = false
 
     enum Field: Hashable { case title, description }
 
@@ -85,6 +86,11 @@ struct SnippetEditorView: View {
         .frame(minWidth: 640, minHeight: 480)
         .onAppear {
             viewModel.load(mode: mode)
+            // An edited snippet filed under a collection past the collapsed
+            // rows opens expanded, so its selection is never hidden.
+            showsAllCollections = availableCollections
+                .dropFirst(Self.collapsedCollectionCount)
+                .contains { viewModel.selectedCollectionIDs.contains($0.persistentModelID) }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(50))
                 // Only a new snippet starts in its title. Focusing a field
@@ -232,45 +238,47 @@ struct SnippetEditorView: View {
         }
     }
 
+    /// The language menu's value: nil is auto-detect.
+    private var manualLanguageSelection: Binding<SupportedLanguage?> {
+        Binding(
+            get: { viewModel.manualLanguage },
+            set: { language in
+                if let language {
+                    viewModel.selectManualLanguage(language)
+                } else {
+                    viewModel.resetManualLanguage()
+                }
+            }
+        )
+    }
+
     private var languageSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("language")
             HStack(spacing: 10) {
-                Menu {
-                    Button("Auto-detect") { viewModel.resetManualLanguage() }
+                DSGlassPicker(selection: manualLanguageSelection) {
+                    Label("Auto-detect", systemImage: "wand.and.stars")
+                        .tag(Optional<SupportedLanguage>.none)
                     Divider()
                     ForEach(SupportedLanguage.allCases) { language in
-                        Button {
-                            viewModel.selectManualLanguage(language)
-                        } label: {
-                            HStack {
-                                Image(systemName: language.symbolName)
-                                Text(language.rawValue)
-                            }
-                        }
+                        Label(language.rawValue, systemImage: language.symbolName)
+                            .tag(Optional(language))
                     }
                 } label: {
-                    HStack(spacing: 8) {
-                        LanguageBadge(language: effectiveLanguage)
-                        if viewModel.manualLanguage == nil {
-                            Text("auto-detect")
-                                .font(Mono.font(size: 11, weight: .medium))
-                                .foregroundStyle(theme.textMuted)
-                        }
-                        Image(systemName: "chevron.down")
-                            .font(Mono.font(size: 9, weight: .bold))
+                    Image(systemName: effectiveLanguage.symbolName)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(LanguageBadge.chipColors(for: effectiveLanguage, scheme: colorScheme).accent)
+                        .frame(width: 14, height: 14)
+                    Text(effectiveLanguage.rawValue.lowercased())
+                        .font(Mono.font(size: 12, weight: .semibold))
+                    if viewModel.manualLanguage == nil {
+                        Text("auto-detect")
+                            .font(Mono.font(size: 11, weight: .medium))
                             .foregroundStyle(theme.textMuted)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .liquidGlassSurface(
-                        in: Capsule(style: .continuous),
-                        interactive: true,
-                        borderOpacity: colorScheme == .dark ? 0.16 : 0.36
-                    )
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                .accessibilityLabel("Language")
+                .accessibilityValue(Text(effectiveLanguage.rawValue))
 
                 if viewModel.manualLanguage != nil {
                     Button {
@@ -279,12 +287,7 @@ struct SnippetEditorView: View {
                         Text("reset to auto")
                             .font(Mono.font(size: 11, weight: .semibold))
                             .foregroundStyle(theme.textMuted)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background {
-                                Capsule(style: .continuous)
-                                    .strokeBorder(theme.border, lineWidth: 1)
-                            }
+                            .dsGlassCapsule(DSGlassCapsuleMetrics(.regular))
                     }
                     .buttonStyle(.plain)
                 }
@@ -359,8 +362,11 @@ struct SnippetEditorView: View {
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
-                    ForEach(availableCollections) { collection in
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: Self.collectionColumns),
+                    spacing: 8
+                ) {
+                    ForEach(visibleCollections) { collection in
                         let isSelected = viewModel.selectedCollectionIDs.contains(collection.persistentModelID)
                         let collectionColor = collection.displayColor
                         Button {
@@ -396,8 +402,40 @@ struct SnippetEditorView: View {
                         .buttonStyle(GlassPressButtonStyle())
                     }
                 }
+
+                if availableCollections.count > Self.collapsedCollectionCount {
+                    Button {
+                        withAnimation(DSToken.Motion.reveal) { showsAllCollections.toggle() }
+                    } label: {
+                        // A glass capsule in the accent colour, so it reads as a
+                        // control and not as one more muted section label.
+                        HStack(spacing: 5) {
+                            Image(systemName: showsAllCollections ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                            Text(showsAllCollections ? "view less" : "view \(hiddenCollectionCount) more")
+                                .font(Mono.font(size: 11, weight: .semibold))
+                                .contentTransition(.opacity)
+                        }
+                        .foregroundStyle(theme.safeAccentText(theme.accent))
+                        .dsGlassCapsule(DSGlassCapsuleMetrics(.small))
+                    }
+                    .buttonStyle(GlassPressButtonStyle())
+                    .padding(.top, 2)
+                }
             }
         }
+    }
+
+    /// Three columns × three rows show before the picker collapses behind "view more".
+    private static let collectionColumns = 3
+    private static let collapsedCollectionCount = collectionColumns * 3
+
+    private var visibleCollections: [SnippetCollection] {
+        showsAllCollections ? availableCollections : Array(availableCollections.prefix(Self.collapsedCollectionCount))
+    }
+
+    private var hiddenCollectionCount: Int {
+        showsAllCollections ? 0 : max(0, availableCollections.count - Self.collapsedCollectionCount)
     }
 
     /// How to author snippets so combined previews actually run — written

@@ -670,16 +670,26 @@ struct CollectionEditorSheet: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 12)
-                    Picker("", selection: $parentCollectionID) {
+                    DSGlassPicker(selection: $parentCollectionID) {
                         Text("Select collection…").tag(Optional<PersistentIdentifier>.none)
                         ForEach(availableParentCollections) { collection in
-                            Text(collection.name).tag(Optional(collection.persistentModelID))
+                            Label(collection.name, systemImage: SnippetCollection.validSFSymbolName(collection.displayIconName))
+                                .tag(Optional(collection.persistentModelID))
+                        }
+                    } label: {
+                        if let parent = availableParentCollections.first(where: { $0.persistentModelID == parentCollectionID }) {
+                            CollectionIconView(
+                                iconName: parent.displayIconName,
+                                color: parent.displayColor,
+                                size: 13
+                            )
+                            Text(parent.name)
+                        } else {
+                            Text("Select collection…")
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .frame(maxWidth: 200, alignment: .trailing)
-                    .tint(activeColor)
+                    .frame(maxWidth: 220, alignment: .trailing)
                 }
                 .padding(.top, 4)
                 .transition(.opacity)

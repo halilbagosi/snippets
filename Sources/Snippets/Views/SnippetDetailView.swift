@@ -1513,10 +1513,21 @@ struct HighlightedCodeView: NSViewRepresentable {
         scrollView.verticalRulerView = ruler
         scrollView.hasVerticalRuler = true
         scrollView.rulersVisible = true
-        scrollView.contentView.scroll(to: .zero)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        Self.scrollToStart(scrollView)
 
         return scrollView
+    }
+
+    /// Shows the first line from its first character. The line-number ruler
+    /// lies over the clip view, whose bounds start left of zero to clear it,
+    /// so a raw `scroll(to: .zero)` — which doesn't clamp — tucked the first
+    /// characters under the gutter whenever the code arrived after the view
+    /// was laid out. Clamping the farthest top-left point gives the true start.
+    private static func scrollToStart(_ scrollView: NSScrollView) {
+        let clip = scrollView.contentView
+        let farTopLeft = NSRect(origin: NSPoint(x: -1e6, y: -1e6), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(farTopLeft).origin)
+        scrollView.reflectScrolledClipView(clip)
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
@@ -1545,8 +1556,7 @@ struct HighlightedCodeView: NSViewRepresentable {
             ruler.needsDisplay = true
         }
         if codeChanged {
-            nsView.contentView.scroll(to: .zero)
-            nsView.reflectScrolledClipView(nsView.contentView)
+            Self.scrollToStart(nsView)
         }
     }
 

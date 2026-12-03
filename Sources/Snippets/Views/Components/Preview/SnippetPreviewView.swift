@@ -277,15 +277,17 @@ struct PreviewParamControls: View {
             }
         case .choice(let fallback, let options):
             cell(param.name) {
-                Picker("", selection: textBinding(param.name, fallback: fallback)) {
+                let selection = textBinding(param.name, fallback: fallback)
+                DSGlassPicker(selection: selection) {
                     ForEach(options, id: \.self) { option in
                         Text(option).tag(option)
                     }
+                } label: {
+                    Text(selection.wrappedValue)
+                        .font(Mono.font(size: 10, weight: .medium))
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
                 .controlSize(.small)
-                .font(Mono.font(size: 10))
+                .accessibilityLabel(param.name)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .color(let fallback):
