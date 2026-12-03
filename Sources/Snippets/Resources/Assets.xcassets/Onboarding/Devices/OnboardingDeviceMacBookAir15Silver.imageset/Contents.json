@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "air15-silver.heic",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

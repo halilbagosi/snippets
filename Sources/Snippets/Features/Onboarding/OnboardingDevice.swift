@@ -2,14 +2,15 @@ import CoreGraphics
 import Foundation
 import IOKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Mac the welcome tour is drawn on: a picture of the model it is running
 /// on, with the tour's desktop showing through the screen.
 ///
-/// Laptops and the iMac show themselves; a Mac without a screen of its own
-/// shows a Studio Display. Each picture has a light finish for light mode and
-/// a dark one for dark mode where the model comes in one (silver or starlight,
-/// space black or midnight); the Neo and the iMac have one finish for both.
+/// Laptops and the iMac show themselves, in their own colour
+/// (``OnboardingFinish``); a Mac without a screen of its own shows a Studio
+/// Display. Where the colour isn't known the picture follows the appearance:
+/// a light finish in light mode, a dark one in dark mode.
 enum OnboardingDevice: String, CaseIterable, Sendable {
     /// The touch-screen MacBook Pro, from the M6 on.
     case macBookProOLED14 = "MacBookProOLED14"
@@ -31,6 +32,10 @@ enum OnboardingDevice: String, CaseIterable, Sendable {
         productName: SystemModel.productName(),
         modelIdentifier: SystemModel.identifier()
     )
+
+    /// The colour of the Mac this is running on; nil where it isn't known
+    /// or there is no picture in it.
+    static let currentFinish: OnboardingFinish? = current.finish(forColorName: SystemModel.colorName())
 
     /// Picks the picture for a Mac from the name About This Mac shows (e.g.
     /// "MacBook Pro (14-inch, M5, 2025)"), falling back to the model
@@ -83,9 +88,76 @@ enum OnboardingDevice: String, CaseIterable, Sendable {
         return Int(match.1)
     }
 
+    // MARK: Colour
+
+    /// The colours there is a picture of. Empty for the displays, whose
+    /// pictures are of a light and a dark backdrop rather than a colour.
+    var finishes: [OnboardingFinish] {
+        switch self {
+        case .macBookProOLED14, .macBookProOLED16:
+            [.silver, .spaceBlack]
+        // Space Gray is the Space Black picture recoloured: the notched
+        // design came in it from 2021 to the M3.
+        case .macBookPro14, .macBookPro16:
+            [.silver, .spaceGray, .spaceBlack]
+        case .macBookAir13, .macBookAir15:
+            [.silver, .starlight, .midnight, .skyBlue]
+        case .macBookNeo:
+            [.silver, .blush, .citrus, .indigo]
+        case .iMac:
+            [.silver, .blue, .green, .orange, .pink, .purple, .yellow]
+        case .studioDisplay, .studioDisplayXDR:
+            []
+        }
+    }
+
+    /// Drawn in light mode when the Mac's colour isn't known.
+    private var lightFinish: OnboardingFinish? {
+        switch self {
+        case .macBookAir13, .macBookAir15: .starlight
+        case .studioDisplay, .studioDisplayXDR: nil
+        default: .silver
+        }
+    }
+
+    /// Drawn in dark mode when the Mac's colour isn't known. The Neo and
+    /// the iMac have no dark finish.
+    private var darkFinish: OnboardingFinish? {
+        switch self {
+        case .macBookProOLED14, .macBookProOLED16, .macBookPro14, .macBookPro16: .spaceBlack
+        case .macBookAir13, .macBookAir15: .midnight
+        default: lightFinish
+        }
+    }
+
+    /// The picture for a colour macOS names (see ``SystemModel/colorName()``),
+    /// e.g. "space-gray" or "sky-blue". A colour the art doesn't come in
+    /// takes its nearest: Space Gray, where there is no picture of it, is
+    /// drawn Space Black, or Midnight on an Air, which never came in black;
+    /// the M1 Air's Gold is Starlight.
+    /// Nil for a colour with no near match, or none.
+    func finish(forColorName name: String?) -> OnboardingFinish? {
+        guard let name else { return nil }
+        let candidates: [OnboardingFinish]
+        switch name {
+        case "space-gray", "space-grey": candidates = [.spaceGray, .spaceBlack, .midnight]
+        case "gold", "stardust": candidates = [.starlight]
+        default: candidates = OnboardingFinish(colorName: name).map { [$0] } ?? []
+        }
+        return candidates.first(where: finishes.contains)
+    }
+
     // MARK: Picture
 
-    var imageName: String { "OnboardingDevice\(rawValue)" }
+    /// The picture in `finish`, when there is one; otherwise the one for the
+    /// appearance.
+    func imageName(finish: OnboardingFinish?, colorScheme: ColorScheme) -> String {
+        let fallback = colorScheme == .dark ? darkFinish : lightFinish
+        guard let drawn = finish.flatMap({ finishes.contains($0) ? $0 : nil }) ?? fallback else {
+            return "OnboardingDevice\(rawValue)"
+        }
+        return "OnboardingDevice\(rawValue)\(drawn.assetSuffix)"
+    }
 
     /// The picture's size in the artwork's own pixels; the shipped image is
     /// a scaled copy of the same shape.
@@ -137,6 +209,38 @@ enum OnboardingDevice: String, CaseIterable, Sendable {
             height: artworkScreen.height * scale
         ).insetBy(dx: -bleed, dy: -bleed)
     }
+}
+
+// MARK: - Finish
+
+/// A Mac's colour, as there is a picture of it.
+enum OnboardingFinish: String, CaseIterable, Sendable {
+    case silver
+    case spaceGray
+    case spaceBlack
+    case starlight
+    case midnight
+    case skyBlue
+    case blush
+    case citrus
+    case indigo
+    case blue
+    case green
+    case orange
+    case pink
+    case purple
+    case yellow
+
+    /// From the name macOS gives it, e.g. "sky-blue".
+    init?(colorName: String) {
+        let words = colorName.lowercased().split(separator: "-")
+        guard let first = words.first else { return nil }
+        let camel = String(first) + words.dropFirst().map(\.capitalized).joined()
+        self.init(rawValue: camel)
+    }
+
+    /// `SkyBlue` in `OnboardingDeviceMacBookAir13SkyBlue`.
+    var assetSuffix: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 }
 
 // MARK: - Screen layout
@@ -236,6 +340,36 @@ private enum SystemModel {
             .takeRetainedValue() as? Data
         else { return nil }
         return String(decoding: data.prefix { $0 != 0 }, as: UTF8.self)
+    }
+
+    /// The Mac's colour as macOS names it, e.g. "space-gray" — the name About
+    /// This Mac's picture is filed under. Apple silicon only.
+    ///
+    /// The device tree holds the colour as a number that means something
+    /// only for its model; macOS's device types, keyed by
+    /// `<model>@ECOLOR=<number>`, give each model's numbers their names
+    /// (`com.apple.macbookpro-14-2021-space-gray`).
+    static func colorName() -> String? {
+        guard let model = identifier(), let index = housingColorIndex() else { return nil }
+        let tagClass = UTTagClass(rawValue: "com.apple.device-model-code")
+        guard let base = UTType(tag: model, tagClass: tagClass, conformingTo: nil)?.identifier,
+              let colored = UTType(tag: "\(model)@ECOLOR=\(index)", tagClass: tagClass, conformingTo: nil)?.identifier,
+              colored.hasPrefix(base + "-")
+        else { return nil }
+        return String(colored.dropFirst(base.count + 1))
+    }
+
+    /// The last of the device tree's `housing-color` words, which is the
+    /// enclosure's colour.
+    private static func housingColorIndex() -> UInt32? {
+        let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/chosen")
+        guard entry != MACH_PORT_NULL else { return nil }
+        defer { IOObjectRelease(entry) }
+        guard let data = IORegistryEntryCreateCFProperty(entry, "housing-color" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Data,
+            data.count >= 4, data.count % 4 == 0
+        else { return nil }
+        return data.suffix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
     }
 
     /// The model identifier, e.g. "MacBookPro18,3".

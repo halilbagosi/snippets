@@ -66,14 +66,71 @@ final class OnboardingDeviceTests: XCTestCase {
 
     // MARK: Pictures
 
+    /// Every colour, and the pictures drawn when the colour isn't known.
     @MainActor
     func test_everyDevice_hasAPictureOfTheMeasuredShape() throws {
         for device in OnboardingDevice.allCases {
-            let image = try XCTUnwrap(NSImage(named: device.imageName), device.imageName)
-            let shipped = image.size.width / image.size.height
-            let measured = device.artworkSize.width / device.artworkSize.height
-            XCTAssertEqual(shipped, measured, accuracy: 0.005, device.imageName)
+            var names = Set(device.finishes.map { device.imageName(finish: $0, colorScheme: .light) })
+            names.insert(device.imageName(finish: nil, colorScheme: .light))
+            names.insert(device.imageName(finish: nil, colorScheme: .dark))
+            for name in names {
+                let image = try XCTUnwrap(NSImage(named: name), name)
+                let shipped = image.size.width / image.size.height
+                let measured = device.artworkSize.width / device.artworkSize.height
+                XCTAssertEqual(shipped, measured, accuracy: 0.005, name)
+            }
         }
+    }
+
+    // MARK: Colour
+
+    func test_colorName_parsesMacOSNames() {
+        XCTAssertEqual(OnboardingFinish(colorName: "sky-blue"), .skyBlue)
+        XCTAssertEqual(OnboardingFinish(colorName: "space-black"), .spaceBlack)
+        XCTAssertEqual(OnboardingFinish(colorName: "space-gray"), .spaceGray)
+        XCTAssertEqual(OnboardingFinish(colorName: "midnight"), .midnight)
+        XCTAssertNil(OnboardingFinish(colorName: ""))
+        XCTAssertNil(OnboardingFinish(colorName: "rose-gold"))
+    }
+
+    func test_finish_isTheMacsOwnColourWhereThereIsArt() {
+        XCTAssertEqual(OnboardingDevice.macBookAir13.finish(forColorName: "sky-blue"), .skyBlue)
+        XCTAssertEqual(OnboardingDevice.macBookNeo.finish(forColorName: "citrus"), .citrus)
+        XCTAssertEqual(OnboardingDevice.iMac.finish(forColorName: "orange"), .orange)
+        XCTAssertEqual(OnboardingDevice.macBookPro14.finish(forColorName: "silver"), .silver)
+        XCTAssertEqual(OnboardingDevice.macBookPro14.finish(forColorName: "space-gray"), .spaceGray)
+        XCTAssertEqual(OnboardingDevice.macBookPro16.finish(forColorName: "space-gray"), .spaceGray)
+    }
+
+    /// Space Gray without a picture of its own is drawn Space Black, and
+    /// Midnight on an Air, which never came in black; Gold and Stardust are
+    /// Starlight.
+    func test_finish_takesTheNearestWhereThereIsNone() {
+        XCTAssertEqual(OnboardingDevice.macBookProOLED14.finish(forColorName: "space-gray"), .spaceBlack)
+        XCTAssertEqual(OnboardingDevice.macBookAir13.finish(forColorName: "space-gray"), .midnight)
+        XCTAssertEqual(OnboardingDevice.macBookAir13.finish(forColorName: "gold"), .starlight)
+        XCTAssertEqual(OnboardingDevice.macBookAir15.finish(forColorName: "stardust"), .starlight)
+    }
+
+    func test_finish_isNilWithoutANearMatch() {
+        XCTAssertNil(OnboardingDevice.macBookPro14.finish(forColorName: nil))
+        XCTAssertNil(OnboardingDevice.macBookPro14.finish(forColorName: "sky-blue"))
+        XCTAssertNil(OnboardingDevice.studioDisplay.finish(forColorName: "silver"))
+        XCTAssertNil(OnboardingDevice.iMac.finish(forColorName: "rose-gold"))
+    }
+
+    /// A known colour holds in both appearances; without one the picture
+    /// follows the appearance, as does a colour from another model's art.
+    func test_imageName_holdsTheColourOrFollowsTheAppearance() {
+        let air = OnboardingDevice.macBookAir13
+        XCTAssertEqual(air.imageName(finish: .skyBlue, colorScheme: .light), "OnboardingDeviceMacBookAir13SkyBlue")
+        XCTAssertEqual(air.imageName(finish: .skyBlue, colorScheme: .dark), "OnboardingDeviceMacBookAir13SkyBlue")
+        XCTAssertEqual(air.imageName(finish: nil, colorScheme: .light), "OnboardingDeviceMacBookAir13Starlight")
+        XCTAssertEqual(air.imageName(finish: nil, colorScheme: .dark), "OnboardingDeviceMacBookAir13Midnight")
+        XCTAssertEqual(air.imageName(finish: .spaceBlack, colorScheme: .dark), "OnboardingDeviceMacBookAir13Midnight")
+        XCTAssertEqual(OnboardingDevice.macBookPro16.imageName(finish: nil, colorScheme: .dark), "OnboardingDeviceMacBookPro16SpaceBlack")
+        XCTAssertEqual(OnboardingDevice.iMac.imageName(finish: nil, colorScheme: .dark), "OnboardingDeviceIMacSilver")
+        XCTAssertEqual(OnboardingDevice.studioDisplay.imageName(finish: .silver, colorScheme: .dark), "OnboardingDeviceStudioDisplay")
     }
 
     func test_everyScreen_liesInsideItsPicture() {

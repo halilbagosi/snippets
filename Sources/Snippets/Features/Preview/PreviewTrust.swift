@@ -117,6 +117,7 @@ final class PreviewTrust {
 private struct PreviewTrustPrompt: ViewModifier {
     @Environment(PreviewTrust.self) private var trust
     @Environment(Onboarding.self) private var onboarding
+    @Environment(WhatsNew.self) private var whatsNew
     @Environment(LicenseAgreement.self) private var agreement
 
     /// Real state, deliberately.
@@ -138,6 +139,7 @@ private struct PreviewTrustPrompt: ViewModifier {
             // first; the question lands once its sheet has gone.
             .task { presentIfDue() }
             .onChange(of: onboarding.hasCompleted) { presentIfDue() }
+            .onChange(of: whatsNew.isPresented) { presentIfDue() }
             .onChange(of: agreement.isAccepted) { presentIfDue() }
             .alert("Previews run snippet code", isPresented: $isPresented) {
                 // Which button is *default* is a security decision, so it is
@@ -173,7 +175,10 @@ private struct PreviewTrustPrompt: ViewModifier {
     private func presentIfDue() {
         // After the license agreement too: an existing user asked to accept
         // new terms has already finished the tour.
-        if !trust.hasPromptedForPolicy && onboarding.hasCompleted && agreement.isAccepted {
+        // And not over What's New, which would leave the alert above a card
+        // it can't be read against.
+        if !trust.hasPromptedForPolicy && onboarding.hasCompleted && agreement.isAccepted
+            && !whatsNew.isPresented {
             isPresented = true
         }
     }

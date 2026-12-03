@@ -54,9 +54,12 @@
 		05C84AB0AD5549D7F7069E6E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 757E7F34577C563AEFCB24FA /* PrivacyInfo.xcprivacy */; };
 		0B0A2D010000000000000001 /* Onboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D010000000000000002 /* Onboarding.swift */; };
 		0B0A2D0100000000000000D1 /* OnboardingDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000D2 /* OnboardingDevice.swift */; };
+		0B0A2D0100000000000000E3 /* OnboardingAutoplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000E4 /* OnboardingAutoplay.swift */; };
+		0B0A2D0100000000000000E1 /* WhatsNew.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000E2 /* WhatsNew.swift */; };
 		0B0A2D010000000000000003 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D010000000000000004 /* OnboardingView.swift */; };
 		0B0A2D010000000000000005 /* OnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D010000000000000006 /* OnboardingTests.swift */; };
 		0B0A2D0100000000000000D3 /* OnboardingDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000D4 /* OnboardingDeviceTests.swift */; };
+		0B0A2D0100000000000000E5 /* WhatsNewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000E6 /* WhatsNewTests.swift */; };
 		0F363D8ECC875EFB86FD6E5D /* ToggleFavoriteSnippetIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50EB15A9268A9AE0FD8E5568 /* ToggleFavoriteSnippetIntent.swift */; };
 		1034317420206F8CAC37E289 /* LanguageBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADD742F16AED07C5B6DA1EFE /* LanguageBadge.swift */; };
 		12B5E4FA5AAB903D1705EA07 /* DSGlassModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = F77ABB40D51255BFD54DFA60 /* DSGlassModifier.swift */; };
@@ -192,11 +195,15 @@
 		C2F540A8BBC33FF1D14F9199 /* MetalShaderSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 260E4CFC84DAC135CA1F2EA9 /* MetalShaderSource.swift */; };
 		C33843CE92916993CE4A73EF /* WebPreviewHTMLBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F5F4CC5A230F98AF1FEBA46 /* WebPreviewHTMLBuilder.swift */; };
 		C5A1D0E2B7F94C3A8E6D2001 /* OnboardingOrganize-dark.mov in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2002 /* OnboardingOrganize-dark.mov */; };
+		0B0A2D0100000000000000F3 /* WhatsNewLook-dark.mov in Resources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000F4 /* WhatsNewLook-dark.mov */; };
+		0B0A2D0100000000000000F1 /* WhatsNewLook-light.mov in Resources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000F2 /* WhatsNewLook-light.mov */; };
 		C5A1D0E2B7F94C3A8E6D2003 /* OnboardingOrganize-light.mov in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2004 /* OnboardingOrganize-light.mov */; };
 		C5A1D0E2B7F94C3A8E6D2005 /* OnboardingParameters-dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2006 /* OnboardingParameters-dark.mp4 */; };
 		C5A1D0E2B7F94C3A8E6D2007 /* OnboardingParameters-light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2008 /* OnboardingParameters-light.mp4 */; };
 		C5A1D0E2B7F94C3A8E6D2011 /* OnboardingPreview-dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mp4 */; };
 		C5A1D0E2B7F94C3A8E6D2013 /* OnboardingPreview-light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mp4 */; };
+		0B0A2D0100000000000000F7 /* WhatsNewDropdowns-dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000F8 /* WhatsNewDropdowns-dark.mp4 */; };
+		0B0A2D0100000000000000F5 /* WhatsNewDropdowns-light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000F6 /* WhatsNewDropdowns-light.mp4 */; };
 		C6C3F6B866BAD5A697725954 /* CollectionMoveTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B312587778E5F792F91D4E8 /* CollectionMoveTree.swift */; };
 		C98F41AE96957AE96871BC9E /* ShaderPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4BA448BBE813C0F4A7135E4 /* ShaderPipeline.swift */; };
 		CB7D4731B1A3464B16D3758C /* SwiftPreviewHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 703E43A09D4FE56C62360BAC /* SwiftPreviewHarness.swift */; };
@@ -291,9 +298,12 @@
 		06154F76A632D66D3A6AA3D2 /* PreviewParams.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewParams.swift; sourceTree = "<group>"; };
 		0B0A2D010000000000000002 /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Onboarding.swift; sourceTree = "<group>"; };
 		0B0A2D0100000000000000D2 /* OnboardingDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingDevice.swift; sourceTree = "<group>"; };
+		0B0A2D0100000000000000E4 /* OnboardingAutoplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingAutoplay.swift; sourceTree = "<group>"; };
+		0B0A2D0100000000000000E2 /* WhatsNew.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNew.swift; sourceTree = "<group>"; };
 		0B0A2D010000000000000004 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		0B0A2D010000000000000006 /* OnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTests.swift; sourceTree = "<group>"; };
 		0B0A2D0100000000000000D4 /* OnboardingDeviceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingDeviceTests.swift; sourceTree = "<group>"; };
+		0B0A2D0100000000000000E6 /* WhatsNewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewTests.swift; sourceTree = "<group>"; };
 		0B2656C1F0CA0F70BF32616B /* MetalDisintegrationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalDisintegrationRenderer.swift; sourceTree = "<group>"; };
 		0B9284FC624AB4701E78C6EA /* SnippetsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsApp.swift; sourceTree = "<group>"; };
 		0C82E0C23D62D7837A6EAE83 /* DotGridBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotGridBackground.swift; sourceTree = "<group>"; };
@@ -435,11 +445,15 @@
 		C1A147FCB1288781A8FBCC41 /* SwiftPreviewBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftPreviewBuilder.swift; sourceTree = "<group>"; };
 		C22D8859737516C8AF09273C /* SnippetQueryFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetQueryFilter.swift; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2002 /* OnboardingOrganize-dark.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "OnboardingOrganize-dark.mov"; sourceTree = "<group>"; };
+		0B0A2D0100000000000000F4 /* WhatsNewLook-dark.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "WhatsNewLook-dark.mov"; sourceTree = "<group>"; };
+		0B0A2D0100000000000000F2 /* WhatsNewLook-light.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "WhatsNewLook-light.mov"; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2004 /* OnboardingOrganize-light.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "OnboardingOrganize-light.mov"; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2006 /* OnboardingParameters-dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingParameters-dark.mp4"; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2008 /* OnboardingParameters-light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingParameters-light.mp4"; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingPreview-dark.mp4"; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingPreview-light.mp4"; sourceTree = "<group>"; };
+		0B0A2D0100000000000000F8 /* WhatsNewDropdowns-dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "WhatsNewDropdowns-dark.mp4"; sourceTree = "<group>"; };
+		0B0A2D0100000000000000F6 /* WhatsNewDropdowns-light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "WhatsNewDropdowns-light.mp4"; sourceTree = "<group>"; };
 		C705146AEB83C4F2B48E87D9 /* ColorExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorExtensions.swift; sourceTree = "<group>"; };
 		C865FC767A106A831B3B7ADC /* Snippets.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Snippets.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CEC7CCF177163E4ECAF9E15C /* SnippetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetStore.swift; sourceTree = "<group>"; };
@@ -523,7 +537,11 @@
 				757E7F34577C563AEFCB24FA /* PrivacyInfo.xcprivacy */,
 				C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mp4 */,
 				C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mp4 */,
+				0B0A2D0100000000000000F8 /* WhatsNewDropdowns-dark.mp4 */,
+				0B0A2D0100000000000000F6 /* WhatsNewDropdowns-light.mp4 */,
 				C5A1D0E2B7F94C3A8E6D2002 /* OnboardingOrganize-dark.mov */,
+				0B0A2D0100000000000000F4 /* WhatsNewLook-dark.mov */,
+				0B0A2D0100000000000000F2 /* WhatsNewLook-light.mov */,
 				C5A1D0E2B7F94C3A8E6D2004 /* OnboardingOrganize-light.mov */,
 				C5A1D0E2B7F94C3A8E6D2006 /* OnboardingParameters-dark.mp4 */,
 				C5A1D0E2B7F94C3A8E6D2008 /* OnboardingParameters-light.mp4 */,
@@ -538,6 +556,8 @@
 			children = (
 				0B0A2D010000000000000002 /* Onboarding.swift */,
 				0B0A2D0100000000000000D2 /* OnboardingDevice.swift */,
+				0B0A2D0100000000000000E4 /* OnboardingAutoplay.swift */,
+				0B0A2D0100000000000000E2 /* WhatsNew.swift */,
 				0B0A2D0100000000000000A2 /* LicenseAgreement.swift */,
 			);
 			path = Onboarding;
@@ -791,6 +811,7 @@
 				5E57E5700000000000000A16 /* PreviewTrustTests.swift */,
 				0B0A2D010000000000000006 /* OnboardingTests.swift */,
 				0B0A2D0100000000000000D4 /* OnboardingDeviceTests.swift */,
+				0B0A2D0100000000000000E6 /* WhatsNewTests.swift */,
 				A1F0EE0B00000000000000F1 /* AppLinksTests.swift */,
 				0B0A2D0100000000000000A6 /* LicenseAgreementTests.swift */,
 				UPDATETEST0000000000F001 /* UpdatePolicyTests.swift */,
@@ -1103,7 +1124,11 @@
 				05C84AB0AD5549D7F7069E6E /* PrivacyInfo.xcprivacy in Resources */,
 				C5A1D0E2B7F94C3A8E6D2011 /* OnboardingPreview-dark.mp4 in Resources */,
 				C5A1D0E2B7F94C3A8E6D2013 /* OnboardingPreview-light.mp4 in Resources */,
+				0B0A2D0100000000000000F7 /* WhatsNewDropdowns-dark.mp4 in Resources */,
+				0B0A2D0100000000000000F5 /* WhatsNewDropdowns-light.mp4 in Resources */,
 				C5A1D0E2B7F94C3A8E6D2001 /* OnboardingOrganize-dark.mov in Resources */,
+				0B0A2D0100000000000000F3 /* WhatsNewLook-dark.mov in Resources */,
+				0B0A2D0100000000000000F1 /* WhatsNewLook-light.mov in Resources */,
 				C5A1D0E2B7F94C3A8E6D2003 /* OnboardingOrganize-light.mov in Resources */,
 				C5A1D0E2B7F94C3A8E6D2005 /* OnboardingParameters-dark.mp4 in Resources */,
 				C5A1D0E2B7F94C3A8E6D2007 /* OnboardingParameters-light.mp4 in Resources */,
@@ -1235,6 +1260,8 @@
 				A1B2C3D40001CLIPCAPTURE /* ClipboardCapture.swift in Sources */,
 				0B0A2D010000000000000001 /* Onboarding.swift in Sources */,
 				0B0A2D0100000000000000D1 /* OnboardingDevice.swift in Sources */,
+				0B0A2D0100000000000000E3 /* OnboardingAutoplay.swift in Sources */,
+				0B0A2D0100000000000000E1 /* WhatsNew.swift in Sources */,
 				0B0A2D0100000000000000A1 /* LicenseAgreement.swift in Sources */,
 				0B0A2D010000000000000003 /* OnboardingView.swift in Sources */,
 				0B0A2D0100000000000000A3 /* LicenseAgreementPrompt.swift in Sources */,
@@ -1332,6 +1359,7 @@
 				5E57E5700000000000000B16 /* PreviewTrustTests.swift in Sources */,
 				0B0A2D010000000000000005 /* OnboardingTests.swift in Sources */,
 				0B0A2D0100000000000000D3 /* OnboardingDeviceTests.swift in Sources */,
+				0B0A2D0100000000000000E5 /* WhatsNewTests.swift in Sources */,
 				A1F0EE0B00000000000000B1 /* AppLinksTests.swift in Sources */,
 				0B0A2D0100000000000000A5 /* LicenseAgreementTests.swift in Sources */,
 				UPDATETEST0000000000B001 /* UpdatePolicyTests.swift in Sources */,
