@@ -198,6 +198,9 @@ struct CodeEditor: NSViewRepresentable {
 }
 
 final class LineNumberRulerView: NSRulerView {
+    /// Wide enough for three-digit line numbers with the 8pt right margin.
+    static let thickness: CGFloat = 36
+
     private weak var textView: NSTextView?
     private var theme: Theme
     private var newlineIndexes: [Int] = []
@@ -207,7 +210,7 @@ final class LineNumberRulerView: NSRulerView {
         super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
         self.textView = textView
         self.clientView = textView
-        self.ruleThickness = 44
+        self.ruleThickness = Self.thickness
         updateText(textView.string)
     }
 
@@ -227,9 +230,14 @@ final class LineNumberRulerView: NSRulerView {
         newlineIndexes = indexes
     }
 
+    /// Translucent fill: whatever is behind the scroll view shows through.
+    override var isOpaque: Bool { false }
+
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(theme.canvasDeep).setFill()
-        bounds.fill()
+        // `codeWell`: still reads apart from the code, but lets the card's
+        // material show through.
+        NSColor(theme.codeWell).setFill()
+        bounds.fill(using: .copy)
 
         let borderColor = NSColor(theme.border)
         borderColor.setStroke()

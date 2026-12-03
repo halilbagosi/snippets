@@ -29,6 +29,8 @@ struct ContentView: View {
     @State private var hasBuiltDerivedCaches = false
     @State private var editingSnippet: Snippet? = nil
     @State private var isPresentingNew: Bool = false
+    /// The gallery's move sheet is up; it blurs the sidebar like the others.
+    @State private var isMoveSheetPresented = false
     @State private var newSnippetPreselectedCollectionID: PersistentIdentifier? = nil
     /// Code captured from the clipboard, seeding the next new-snippet editor.
     @State private var newSnippetDraftCode: String? = nil
@@ -140,7 +142,7 @@ struct ContentView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// Whether the open snippet's preview is expanded to fill the window.
     /// The card then grows over the sidebar too, and everything behind it
-    /// is shaded and blurred.
+    /// is blurred.
     @State private var isPreviewExpanded = false
     /// The same flag (and the card's frames) for the views inside the detail
     /// card's stage, which live in their own hosting view; see
@@ -171,6 +173,9 @@ struct ContentView: View {
     /// empty for as long as the detail card is open — the card is "in" the
     /// detail card — and it comes back only when a close lands on it.
     @State private var morphSourceID: PersistentIdentifier? = nil
+    /// The closing morph's copy is in place: the gallery draws its card
+    /// under its chrome, where the stage masks the copy out.
+    @State private var morphLanded = false
     @AppStorage("gallery.compactCards") private var compactCards = false
     /// False while the card flies open; see `SnippetDetailView.defersHeavyContent`.
     @State private var detailSettled = true
@@ -322,7 +327,7 @@ struct ContentView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
-        // Covers the title bar strip too, so the expanded shade reaches the
+        // Covers the title bar strip too, so the expanded backdrop reaches the
         // window's top edge, as the sidebar does.
         .ignoresSafeArea()
     }
@@ -372,6 +377,7 @@ struct ContentView: View {
         guard id != detailTargetID else { return }
         detailTargetID = id
         let tuning = DetailMotionTuning.shared.values
+        morphLanded = false
         if let id {
             let wasClosed = presentedSnippetID == nil
             presentedSnippetID = id
@@ -396,7 +402,7 @@ struct ContentView: View {
         }
     }
 
-    /// The window-wide stage that presents the detail card: dim, card, and
+    /// The window-wide stage that presents the detail card: the card and
     /// the morph's copy of the gallery card. Its motion runs in Core
     /// Animation, not SwiftUI; see `DetailCardStage`.
     private func detailStage(window: CGRect, cardFrame: CGRect, expandedCardFrame: CGRect) -> some View {
@@ -434,7 +440,7 @@ struct ContentView: View {
             collapsedFrame: cardFrame,
             expandedFrame: expandedCardFrame,
             path: path,
-            dimOpacity: isPreviewExpanded ? 0 : detailDimOpacity,
+            landing: morphSource == nil ? nil : cardGeometry.landing(in: window),
             stretch: (detailOrigin == nil && morphSource == nil) ? 0 : tuning.warp,
             tuning: tuning,
             reduceMotion: reduceMotion,
@@ -443,11 +449,16 @@ struct ContentView: View {
                 guard selectedSnippetID != nil else { return }
                 detailSettled = true
             },
+            onLanded: {
+                guard selectedSnippetID == nil else { return }
+                morphLanded = true
+            },
             onClosed: {
                 guard selectedSnippetID == nil else { return }
                 presentedSnippetID = nil
                 morphSource = nil
                 morphSourceID = nil
+                morphLanded = false
             }
         )
     }
@@ -478,7 +489,7 @@ struct ContentView: View {
             )
         }
         // Centred on the window, not the detail column: with the sidebar
-        // open the card overlaps it (the sidebar is shaded and inert while
+        // open the card overlaps it (the sidebar is blurred and inert while
         // the card is up — see `DetailCardStage`). Vertically it keeps to the
         // column, which starts below the toolbar.
         let width = min(max(windowSize.width * 0.86, 720), 1180, max(windowSize.width - 40, 0))
@@ -486,27 +497,25 @@ struct ContentView: View {
         return CGRect(x: windowSize.width / 2 - width / 2, y: column.midY - height / 2, width: width, height: height)
     }
 
-    /// Shade and blur behind an expanded preview, over the sidebar and the
+    /// Blur behind an expanded preview, over the sidebar and the
     /// gallery alike. A click on it collapses the preview back to the card.
     private var expandedBackdrop: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Color.black.opacity(detailDimOpacity)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(DSToken.Motion.overlay) {
-                setPreviewExpanded(false)
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(DSToken.Motion.overlay) {
+                    setPreviewExpanded(false)
+                }
             }
-        }
-        .transition(.opacity)
+            .transition(.opacity)
     }
 
     /// Expands or collapses the open snippet's preview. Sets the flag for
     /// this view and for the stage's own view graph in the same transaction,
     /// so a caller's `withAnimation` animates both.
     private func setPreviewExpanded(_ expanded: Bool) {
-        // One transaction for both: the shade behind the card, and the card's
+        // One transaction for both: the backdrop behind the card, and the card's
         // own frame and contents inside the stage's view graph. The preview
         // grows out of its place in the card while everything else steps
         // aside, exactly as the released card did.
@@ -518,9 +527,13 @@ struct ContentView: View {
     }
 
     private func detailCard(for snippet: Snippet) -> some View {
+        // Read here, in ContentView's graph, so opening the editor re-renders
+        // the card: while it is up the card is covered and must not answer
+        // Escape or clicks.
+        let isEditorOpen = editingSnippet != nil
         // Read inside the stage's view graph, so expanding animates the
         // card's chrome and contents along with its frame.
-        StageExpansionReader(layout: stageLayout) { expanded in
+        return StageExpansionReader(layout: stageLayout) { expanded in
             let radius = expanded ? SnippetDetailView.expandedCardCornerRadius : SnippetDetailView.cardCornerRadius
             SnippetDetailView(
                 snippet: snippet,
@@ -552,24 +565,13 @@ struct ContentView: View {
                     }
                 }
             }
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            // The shadow is cast by a plain shape behind the clipped card, not by
-            // the card: a shadow on the card is derived from all of its content's
-            // pixels, and redone on every frame of the expand animation. A
-            // shape's shadow is the same picture at a fraction of the cost.
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.surface)
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
-            }
+            .disabled(isEditorOpen)
+            // The sheets' card surface — thin material, rim and shadow — in
+            // the card's current radius, which grows with an expanded preview.
+            .dsSheetCard(cornerRadius: radius)
+            // Under the edit sheet the card is backdrop like the rest of the
+            // window, so it takes the same blur.
+            .dsSheetBackdropBlur(isEditorOpen)
         }
     }
 
@@ -581,16 +583,16 @@ struct ContentView: View {
     private static let expandedGalleryBlur: CGFloat = 14
     private static let expandedBackdropBlur: CGFloat = 8
 
+    /// The backdrop blur: the floating cards' shared one, deepened behind an
+    /// expanded preview.
     private var galleryBlurRadius: CGFloat {
-        guard selectedSnippet != nil else { return 0 }
-        return isPreviewExpanded ? Self.expandedGalleryBlur : 2
+        selectedSnippet != nil && isPreviewExpanded ? Self.expandedGalleryBlur : DSSheet.backdropBlurRadius
     }
 
-    /// The shade behind the detail card, deepened for an expanded preview so
-    /// the preview is the only bright thing in the window.
-    private var detailDimOpacity: Double {
-        if isPreviewExpanded { return colorScheme == .dark ? 0.55 : 0.40 }
-        return colorScheme == .dark ? 0.34 : 0.22
+    /// A sheet card is up — new or edit snippet, collection editor — so the
+    /// window behind it is blurred like it is behind the detail card.
+    private var isSheetCardPresented: Bool {
+        isPresentingNew || isPresentingCollectionEditor || editingSnippet != nil
     }
 
     /// Reduce Motion strips the upward slide; the fade alone still reads.
@@ -968,11 +970,15 @@ struct ContentView: View {
     private var splitView: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
-                // Blurred and desaturated like the gallery while the detail
-                // card is open; the stage in `detailCardLayer` dims it
-                // and swallows its clicks.
-                .blur(radius: sidebarSelectionContext == .trash ? 0 : galleryBlurRadius)
-                .saturation(selectedSnippet == nil || sidebarSelectionContext == .trash ? 1.0 : 0.95)
+                // Blurred and desaturated like the gallery while any
+                // floating card is up (the detail card is not shown in
+                // Trash); the stage in `detailCardLayer` swallows its clicks
+                // while the detail card is.
+                .dsSheetBackdropBlur(
+                    (selectedSnippet != nil && sidebarSelectionContext != .trash)
+                        || isSheetCardPresented || isMoveSheetPresented,
+                    radius: galleryBlurRadius
+                )
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
                 .toolbar {
                     sidebarToolbar
@@ -1000,7 +1006,7 @@ struct ContentView: View {
             } else {
                 ZStack {
                     Group {
-                        DotGridBackground(gradientPalette: backgroundPalette, lightModeStrength: 0.78, focusedMode: appearanceSettings.focusedMode)
+                        DotGridBackground(gradientPalette: backgroundPalette, lightModeStrength: 0.78, mode: appearanceSettings.galleryBackground)
                             .ignoresSafeArea()
                     }
                     // Only the expanded preview softens the backdrop too; the
@@ -1085,16 +1091,19 @@ struct ContentView: View {
                             onUndoDelete: { undoLast() },
                             isDetailCardOpen: { selectedSnippetID != nil },
                             cardGeometry: cardGeometry,
-                            hiddenSnippetID: morphSourceID,
+                            hiddenSnippetID: morphLanded ? nil : morphSourceID,
+                            underChromeSnippetID: morphLanded ? morphSourceID : nil,
                             onMoveSnippetToLibrary: { snippet in moveSnippetToLibrary(snippet) },
                             onMoveSnippetToCollection: { snippet, collection in moveSnippet(snippet, to: collection) },
                             onMoveSelection: { snippets, collections, target in
                                 moveSelection(snippets: snippets, collections: collections, to: target)
                             },
-                            onCopySnippetToCollection: { snippet, collection in copySnippet(snippet, to: collection) }
+                            onCopySnippetToCollection: { snippet, collection in copySnippet(snippet, to: collection) },
+                            onMoveSheetPresentedChange: { isMoveSheetPresented = $0 }
                         )
-                        .blur(radius: galleryBlurRadius)
-                        .saturation(selectedSnippet == nil ? 1.0 : 0.95)
+                        // The move sheet lives inside the gallery, which
+                        // blurs everything but that card itself.
+                        .dsSheetBackdropBlur(selectedSnippet != nil || isSheetCardPresented, radius: galleryBlurRadius)
                         .allowsHitTesting(selectedSnippet == nil)
                     }
 
@@ -1110,14 +1119,10 @@ struct ContentView: View {
                         }
 
                     if isPresentingNew {
-                        Color.black
-                            .opacity(colorScheme == .dark ? 0.34 : 0.22)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
-                            }
-                            .transition(.opacity)
-                            .zIndex(3)
+                        DSSheetBackdrop {
+                            NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
+                        }
+                        .zIndex(3)
 
                         GeometryReader { proxy in
                             let w: CGFloat = 640
@@ -1145,20 +1150,48 @@ struct ContentView: View {
                                 }
                             )
                             .frame(width: w, height: h)
-                            .background {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(theme.surface)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                                    }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
+                            .dsSheetCard()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(modalTransition)
                         }
                         .zIndex(4)
+                    }
+
+                    if isPresentingCollectionEditor {
+                        // Shown like the new-snippet sheet — not as a system
+                        // sheet — so it gets the same card: thin material, and
+                        // corners concentric with its round corner buttons.
+                        DSSheetBackdrop {
+                            // A stray click must not throw away a named
+                            // draft; an untouched new collection just closes.
+                            if editingCollection == nil,
+                               collectionDraftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                cancelCollectionEditor()
+                            }
+                        }
+                        .zIndex(5)
+
+                        GeometryReader { proxy in
+                            CollectionEditorSheet(
+                                collectionName: $collectionDraftName,
+                                collectionColor: $collectionDraftColor,
+                                collectionColorDark: $collectionDraftColorDark,
+                                collectionIconName: $collectionDraftIconName,
+                                selectedSnippetIDs: $collectionDraftSnippetIDs,
+                                parentCollectionID: $collectionDraftParentID,
+                                isSubcollection: $isSubcollectionDraft,
+                                editingCollection: $editingCollection,
+                                snippets: snippets,
+                                collections: collections,
+                                onCancel: { cancelCollectionEditor() },
+                                onSave: { commitCollectionEditor() }
+                            )
+                            .frame(width: 480, height: min(640, max(proxy.size.height - 40, 420)))
+                            .dsSheetCard()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .transition(modalTransition)
+                        }
+                        .zIndex(6)
                     }
 
                 }
@@ -1185,6 +1218,44 @@ struct ContentView: View {
         .overlay {
             detailCardLayer
         }
+        .overlay {
+            editSnippetLayer
+        }
+    }
+
+    /// Editing a snippet, in the same floating card as creating one. It sits
+    /// above `detailCardLayer` — edits are usually opened from the detail
+    /// card, which stays inert underneath — and it replaces a
+    /// system sheet, whose corners macOS sets and which could therefore never
+    /// be concentric with the card's corner buttons.
+    private var editSnippetLayer: some View {
+        ZStack {
+            if let snippet = editingSnippet {
+                DSSheetBackdrop {
+                    NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
+                }
+
+                GeometryReader { proxy in
+                    let h = min(max(proxy.size.height * 0.88, 520), 960, max(proxy.size.height - 40, 0))
+                    SnippetEditorView(
+                        mode: .edit(snippet),
+                        availableCollections: collections,
+                        availableSnippets: snippets,
+                        onRequestDismiss: { editingSnippet = nil },
+                        onSave: { _ in saveOrToast(modelContext) }
+                    )
+                    // A fresh editor per snippet, so its state never carries over.
+                    .id(snippet.persistentModelID)
+                    .frame(width: 640, height: h)
+                    .dsSheetCard()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(modalTransition)
+                }
+            }
+        }
+        // Scoped to this layer, so the gallery and the store changes a save
+        // makes stay out of the transaction.
+        .animation(DSToken.Motion.overlay, value: editingSnippet?.persistentModelID)
     }
 
     var body: some View {
@@ -1243,27 +1314,6 @@ struct ContentView: View {
         .onChange(of: CaptureDraft.shared.pending) { _, candidate in
             guard let candidate else { return }
             presentCapturedDraft(candidate)
-        }
-        .sheet(item: $editingSnippet) { snippet in
-            SnippetEditorView(mode: .edit(snippet), availableCollections: collections, availableSnippets: snippets) { _ in
-                saveOrToast(modelContext)
-            }
-        }
-        .sheet(isPresented: $isPresentingCollectionEditor) {
-            CollectionEditorSheet(
-                collectionName: $collectionDraftName,
-                collectionColor: $collectionDraftColor,
-                collectionColorDark: $collectionDraftColorDark,
-                collectionIconName: $collectionDraftIconName,
-                selectedSnippetIDs: $collectionDraftSnippetIDs,
-                parentCollectionID: $collectionDraftParentID,
-                isSubcollection: $isSubcollectionDraft,
-                editingCollection: $editingCollection,
-                snippets: snippets,
-                collections: collections,
-                onCancel: { isPresentingCollectionEditor = false },
-                onSave: { commitCollectionEditor() }
-            )
         }
         .confirmationDialog(
             "Delete this snippet?",
@@ -1757,7 +1807,9 @@ struct ContentView: View {
         collectionDraftSnippetIDs = []
         collectionDraftParentID = nil
         isSubcollectionDraft = false
-        isPresentingCollectionEditor = true
+        withAnimation(DSToken.Motion.overlay) {
+            isPresentingCollectionEditor = true
+        }
     }
 
     private func beginEditCollection(_ collection: SnippetCollection) {
@@ -1769,24 +1821,27 @@ struct ContentView: View {
         collectionDraftSnippetIDs = Set(collection.snippets.map(\.persistentModelID))
         collectionDraftParentID = collection.parent?.persistentModelID
         isSubcollectionDraft = collection.parent != nil
-        isPresentingCollectionEditor = true
+        withAnimation(DSToken.Motion.overlay) {
+            isPresentingCollectionEditor = true
+        }
     }
 
-    private func resetCollectionDraft() {
-        collectionDraftName = ""
-        collectionDraftColor = Color(hex: SnippetCollection.defaultColorHex) ?? theme.accent
-        collectionDraftColorDark = nil
-        collectionDraftIconName = SnippetCollection.defaultIconName
-        collectionDraftSnippetIDs = []
-        collectionDraftParentID = nil
-        isSubcollectionDraft = false
+    private func cancelCollectionEditor() {
+        withAnimation(DSToken.Motion.overlay) {
+            isPresentingCollectionEditor = false
+        }
     }
 
     private func commitCollectionEditor() {
         let trimmed = collectionDraftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only the dismissal animates: the store changes below stay out of
+        // the transaction, so the gallery reflows on its own terms. The draft
+        // is left as it was, so the card doesn't blank out as it leaves; the
+        // next begin… call fills it in again.
         defer {
-            resetCollectionDraft()
-            isPresentingCollectionEditor = false
+            withAnimation(DSToken.Motion.overlay) {
+                isPresentingCollectionEditor = false
+            }
         }
         guard !trimmed.isEmpty else { return }
         let colorHex = collectionDraftColor.hexString(fallback: SnippetCollection.defaultColorHex)

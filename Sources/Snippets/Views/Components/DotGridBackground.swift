@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct DotGridBackground: View {
@@ -9,7 +10,17 @@ struct DotGridBackground: View {
     var dotSize: CGFloat = 1.4
     var gradientPalette: [Color] = []
     var lightModeStrength: Double = 1.0
-    var focusedMode: Bool = false
+    var mode: Mode = .animated
+
+    /// What sits behind the dot grid.
+    enum Mode {
+        /// The canvas with the palette's slowly drifting colour gradient.
+        case animated
+        /// Focused Mode: the plain canvas, a touch deeper in light mode.
+        case focused
+        /// Clear Mode: a live blur of the desktop behind the window.
+        case clear
+    }
 
     private var resolvedPalette: [Color] {
         return Array(gradientPalette.prefix(8))
@@ -21,9 +32,16 @@ struct DotGridBackground: View {
         let isPaused = !isVisible || scenePhase != .active
 
         ZStack {
-            if focusedMode && colorScheme == .light {
+            switch mode {
+            case .clear:
+                // Clear mode trades the solid canvas for a blur of the
+                // desktop behind the window. SwiftUI materials only blur
+                // the window's own content, so this needs AppKit's
+                // behind-window blending.
+                BehindWindowBlur()
+            case .focused where colorScheme == .light:
                 theme.canvas.blended(with: .black, ratio: 0.03)
-            } else {
+            case .focused, .animated:
                 theme.canvas
             }
 
@@ -31,16 +49,19 @@ struct DotGridBackground: View {
                 .drawingGroup(opaque: false, colorMode: .linear)
                 .allowsHitTesting(false)
 
-            LinearGradient(
-                colors: colorScheme == .dark
-                    ? [Color.clear, theme.canvasDeep.opacity(0.6)]
-                    : [Color.clear, theme.canvasDeep.opacity(0.4)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
+            // The bottom shade would only muddy the desktop blur.
+            if mode != .clear {
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [Color.clear, theme.canvasDeep.opacity(0.6)]
+                        : [Color.clear, theme.canvasDeep.opacity(0.4)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
+            }
 
-            if !focusedMode, !palette.isEmpty {
+            if mode == .animated, !palette.isEmpty {
                 TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: isPaused)) { timeline in
                     let elapsed = timeline.date.timeIntervalSinceReferenceDate
                     let isLight = colorScheme == .light
@@ -144,4 +165,18 @@ private struct DotGridLayer: View {
             }
         }
     }
+}
+
+/// A live blur of whatever is behind the window (the desktop, other apps).
+/// Kept `.active` so it doesn't flatten to grey when the window loses focus.
+private struct BehindWindowBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .fullScreenUI
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }

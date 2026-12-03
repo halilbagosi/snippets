@@ -4,6 +4,9 @@ struct StatusBar: View {
     @Environment(\.colorScheme) private var colorScheme
     let segments: [Segment]
     var contentLeadingInset: CGFloat = 0
+    /// The bar's outline — a plain strip along a window's edge, or the
+    /// card's bottom corners when it ends a sheet.
+    var barShape: AnyShape = AnyShape(Rectangle())
 
     struct Segment: Identifiable {
         let id = UUID()
@@ -38,7 +41,7 @@ struct StatusBar: View {
         }
         .scrollClipDisabled()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlassBar(divider: .top)
+        .liquidGlassBar(divider: .top, in: barShape)
     }
 
     /// Tints are accent colours — a language's, a collection's — picked to

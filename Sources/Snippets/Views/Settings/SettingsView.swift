@@ -12,12 +12,11 @@ struct SettingsView: View {
     @Environment(AppearanceSettings.self) private var appearanceSettings
     @Environment(\.colorScheme) private var colorScheme
 
-    private static let windowWidth: CGFloat = 520
-    /// The panes outgrew a window sized to its content — the last card
-    /// (Debug) ended up below the bottom of the screen — so the height is the
-    /// user's, down to this, with the panes scrolling. The scene opens it at
-    /// `SnippetsApp.settingsDefaultHeight`.
-    static let minimumHeight: CGFloat = 320
+    /// The window's fixed size. The panes outgrew a window sized to its
+    /// content — the last card (Debug) ended up below the bottom of the
+    /// screen — so it is a set size that fits a 14" display with the Dock
+    /// showing, and the panes scroll inside it.
+    static let windowSize = CGSize(width: 520, height: 620)
     private var accent: Color { appearanceSettings.themeColor }
 
     /// Whether the panes have scrolled away from the top, which is when they
@@ -59,9 +58,8 @@ struct SettingsView: View {
                     .ignoresSafeArea()
             }
         }
-        // Resizable both ways: the cards stretch with the width, and the
-        // panes scroll once the height is shorter than they are.
-        .frame(minWidth: Self.windowWidth, maxWidth: .infinity, minHeight: Self.minimumHeight, maxHeight: .infinity)
+        // A fixed size, not resizable; the panes scroll inside it.
+        .frame(width: Self.windowSize.width, height: Self.windowSize.height)
         #if canImport(AppKit)
         .background(SettingsWindowConfigurator())
         #endif
@@ -230,11 +228,10 @@ private struct ScrollEdgeVeil: View {
 #if canImport(AppKit)
 /// De-chromes the hosting Settings window — hidden title, transparent titlebar,
 /// content extending under it — same treatment as the main window — and
-/// makes it resizable.
+/// keeps it a fixed size.
 ///
-/// SwiftUI owns this window's sizing. The scene supplies the default and
-/// minimum size; setting a `contentMaxSize` or calling `setFrame` from here
-/// makes it drop `.resizable` again, so nothing else is set.
+/// SwiftUI owns this window's sizing: the scene sizes it to
+/// `SettingsView.windowSize`, so nothing here sets a frame.
 private struct SettingsWindowConfigurator: NSViewRepresentable {
     func makeNSView(context: Context) -> ChromeView { ChromeView() }
 
@@ -268,9 +265,8 @@ private struct SettingsWindowConfigurator: NSViewRepresentable {
             // fall back to drawing its titlebar rule over the tab bar.
             window.titlebarSeparatorStyle = .none
             window.styleMask.insert(.fullSizeContentView)
-            // Settings windows come up fixed-size whatever the scene's
-            // resizability says.
-            window.styleMask.insert(.resizable)
+            // Fixed size: no resize edges, and no zoom into a larger frame.
+            window.styleMask.remove(.resizable)
         }
     }
 }

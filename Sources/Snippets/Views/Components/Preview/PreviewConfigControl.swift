@@ -49,7 +49,7 @@ struct PreviewConfigControl: View {
     }
 
     private var dropdown: some View {
-        Menu {
+        DSGlassMenu(labelValue: LabelState(activeID: activeID, isDirty: isDirty)) {
             ForEach(configs) { config in
                 Button {
                     onSelect(config.id)
@@ -74,7 +74,7 @@ struct PreviewConfigControl: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
+            Group {
                 Image(systemName: "slider.horizontal.3")
                     .font(Mono.font(size: 10, weight: .semibold))
                 Text(activeConfig?.name ?? "config")
@@ -83,12 +83,15 @@ struct PreviewConfigControl: View {
                     Circle().fill(accent).frame(width: 5, height: 5)
                 }
             }
-            .padding(.horizontal, 10)
-            .frame(height: 24)
             .foregroundStyle(theme.safeAccentText(accent))
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+        .controlSize(.small)
+    }
+
+    /// What the dropdown's label shows: the active config and the unsaved dot.
+    private struct LabelState: Hashable {
+        let activeID: UUID?
+        let isDirty: Bool
     }
 
     private func beginNaming() {
