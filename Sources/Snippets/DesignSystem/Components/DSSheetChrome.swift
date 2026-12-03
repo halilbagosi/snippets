@@ -22,6 +22,13 @@ enum DSSheet {
     /// A panel's radius at `contentInset`, concentric with the card.
     static let panelRadius: CGFloat = cornerRadius - contentInset
 
+    /// Blur over the window behind any floating card — the detail card and
+    /// every sheet alike — instead of a dark shade.
+    static let backdropBlurRadius: CGFloat = 2
+    /// Saturation of the window behind a floating card: just muted enough
+    /// that the card's own colours lead.
+    static let backdropSaturation: Double = 0.95
+
     /// The card's outline.
     static var cardShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -146,15 +153,30 @@ extension DSSheetHeader where Confirm == EmptyView {
     }
 }
 
-/// The floating card's surface: a thin material, so the dimmed window shows
+/// What sits behind a floating card: nothing visible — the window shows
+/// through undimmed, as it does behind the detail card — but it takes the
+/// clicks around the card, so they reach `onTap` instead of the window.
+struct DSSheetBackdrop: View {
+    var onTap: () -> Void = {}
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .ignoresSafeArea()
+            .onTapGesture(perform: onTap)
+    }
+}
+
+/// The floating card's surface: a thin material, so the window shows
 /// through softly behind the glass controls on it, with the detail card's
 /// hairline rim and drop shadow.
 private struct DSSheetCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         let theme = Theme.current(colorScheme)
-        let shape = DSSheet.cardShape
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .background { shape.fill(.thinMaterial) }
             .clipShape(shape)
@@ -272,6 +294,15 @@ private struct DSSheetBarInsetModifier: ViewModifier {
 }
 
 extension View {
+    /// What every floating card does to the window behind it: a light blur
+    /// and slightly muted colour (`DSSheet.backdropBlurRadius`,
+    /// `DSSheet.backdropSaturation`). `radius` overrides the blur, for the
+    /// expanded preview's deeper backdrop.
+    func dsSheetBackdropBlur(_ isActive: Bool, radius: CGFloat = DSSheet.backdropBlurRadius) -> some View {
+        blur(radius: isActive ? radius : 0)
+            .saturation(isActive ? DSSheet.backdropSaturation : 1)
+    }
+
     /// Starts a sheet's scroll content below its floating header bar and
     /// ends it above its footer bar. Apply to the content inside the
     /// `ScrollView` that `dsSheetScrollHeader` / `dsSheetScrollFooter`
@@ -293,8 +324,9 @@ extension View {
     }
 
     /// Card chrome for a floating sheet: thin material, rim and shadow in the
-    /// detail card's concentric radius.
-    func dsSheetCard() -> some View {
-        modifier(DSSheetCardModifier())
+    /// detail card's concentric radius, or in `cornerRadius` for a card whose
+    /// corners change (the detail card with its preview expanded).
+    func dsSheetCard(cornerRadius: CGFloat = DSSheet.cornerRadius) -> some View {
+        modifier(DSSheetCardModifier(cornerRadius: cornerRadius))
     }
 }

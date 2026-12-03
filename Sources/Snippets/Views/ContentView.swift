@@ -29,6 +29,8 @@ struct ContentView: View {
     @State private var hasBuiltDerivedCaches = false
     @State private var editingSnippet: Snippet? = nil
     @State private var isPresentingNew: Bool = false
+    /// The gallery's move sheet is up; it blurs the sidebar like the others.
+    @State private var isMoveSheetPresented = false
     @State private var newSnippetPreselectedCollectionID: PersistentIdentifier? = nil
     /// Code captured from the clipboard, seeding the next new-snippet editor.
     @State private var newSnippetDraftCode: String? = nil
@@ -140,7 +142,7 @@ struct ContentView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// Whether the open snippet's preview is expanded to fill the window.
     /// The card then grows over the sidebar too, and everything behind it
-    /// is shaded and blurred.
+    /// is blurred.
     @State private var isPreviewExpanded = false
     /// The same flag (and the card's frames) for the views inside the detail
     /// card's stage, which live in their own hosting view; see
@@ -322,7 +324,7 @@ struct ContentView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
-        // Covers the title bar strip too, so the expanded shade reaches the
+        // Covers the title bar strip too, so the expanded backdrop reaches the
         // window's top edge, as the sidebar does.
         .ignoresSafeArea()
     }
@@ -396,7 +398,7 @@ struct ContentView: View {
         }
     }
 
-    /// The window-wide stage that presents the detail card: dim, card, and
+    /// The window-wide stage that presents the detail card: the card and
     /// the morph's copy of the gallery card. Its motion runs in Core
     /// Animation, not SwiftUI; see `DetailCardStage`.
     private func detailStage(window: CGRect, cardFrame: CGRect, expandedCardFrame: CGRect) -> some View {
@@ -434,7 +436,6 @@ struct ContentView: View {
             collapsedFrame: cardFrame,
             expandedFrame: expandedCardFrame,
             path: path,
-            dimOpacity: isPreviewExpanded ? 0 : detailDimOpacity,
             stretch: (detailOrigin == nil && morphSource == nil) ? 0 : tuning.warp,
             tuning: tuning,
             reduceMotion: reduceMotion,
@@ -478,7 +479,7 @@ struct ContentView: View {
             )
         }
         // Centred on the window, not the detail column: with the sidebar
-        // open the card overlaps it (the sidebar is shaded and inert while
+        // open the card overlaps it (the sidebar is blurred and inert while
         // the card is up — see `DetailCardStage`). Vertically it keeps to the
         // column, which starts below the toolbar.
         let width = min(max(windowSize.width * 0.86, 720), 1180, max(windowSize.width - 40, 0))
@@ -486,27 +487,25 @@ struct ContentView: View {
         return CGRect(x: windowSize.width / 2 - width / 2, y: column.midY - height / 2, width: width, height: height)
     }
 
-    /// Shade and blur behind an expanded preview, over the sidebar and the
+    /// Blur behind an expanded preview, over the sidebar and the
     /// gallery alike. A click on it collapses the preview back to the card.
     private var expandedBackdrop: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Color.black.opacity(detailDimOpacity)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(DSToken.Motion.overlay) {
-                setPreviewExpanded(false)
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(DSToken.Motion.overlay) {
+                    setPreviewExpanded(false)
+                }
             }
-        }
-        .transition(.opacity)
+            .transition(.opacity)
     }
 
     /// Expands or collapses the open snippet's preview. Sets the flag for
     /// this view and for the stage's own view graph in the same transaction,
     /// so a caller's `withAnimation` animates both.
     private func setPreviewExpanded(_ expanded: Bool) {
-        // One transaction for both: the shade behind the card, and the card's
+        // One transaction for both: the backdrop behind the card, and the card's
         // own frame and contents inside the stage's view graph. The preview
         // grows out of its place in the card while everything else steps
         // aside, exactly as the released card did.
@@ -557,24 +556,12 @@ struct ContentView: View {
                 }
             }
             .disabled(isEditorOpen)
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(theme.borderStrong, lineWidth: 1)
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            // The shadow is cast by a plain shape behind the clipped card, not by
-            // the card: a shadow on the card is derived from all of its content's
-            // pixels, and redone on every frame of the expand animation. A
-            // shape's shadow is the same picture at a fraction of the cost.
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.surface)
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
-            }
+            // The sheets' card surface — thin material, rim and shadow — in
+            // the card's current radius, which grows with an expanded preview.
+            .dsSheetCard(cornerRadius: radius)
+            // Under the edit sheet the card is backdrop like the rest of the
+            // window, so it takes the same blur.
+            .dsSheetBackdropBlur(isEditorOpen)
         }
     }
 
@@ -586,16 +573,16 @@ struct ContentView: View {
     private static let expandedGalleryBlur: CGFloat = 14
     private static let expandedBackdropBlur: CGFloat = 8
 
+    /// The backdrop blur: the floating cards' shared one, deepened behind an
+    /// expanded preview.
     private var galleryBlurRadius: CGFloat {
-        guard selectedSnippet != nil else { return 0 }
-        return isPreviewExpanded ? Self.expandedGalleryBlur : 2
+        selectedSnippet != nil && isPreviewExpanded ? Self.expandedGalleryBlur : DSSheet.backdropBlurRadius
     }
 
-    /// The shade behind the detail card, deepened for an expanded preview so
-    /// the preview is the only bright thing in the window.
-    private var detailDimOpacity: Double {
-        if isPreviewExpanded { return colorScheme == .dark ? 0.55 : 0.40 }
-        return colorScheme == .dark ? 0.34 : 0.22
+    /// A sheet card is up — new or edit snippet, collection editor — so the
+    /// window behind it is blurred like it is behind the detail card.
+    private var isSheetCardPresented: Bool {
+        isPresentingNew || isPresentingCollectionEditor || editingSnippet != nil
     }
 
     /// Reduce Motion strips the upward slide; the fade alone still reads.
@@ -973,11 +960,15 @@ struct ContentView: View {
     private var splitView: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
-                // Blurred and desaturated like the gallery while the detail
-                // card is open; the stage in `detailCardLayer` dims it
-                // and swallows its clicks.
-                .blur(radius: sidebarSelectionContext == .trash ? 0 : galleryBlurRadius)
-                .saturation(selectedSnippet == nil || sidebarSelectionContext == .trash ? 1.0 : 0.95)
+                // Blurred and desaturated like the gallery while any
+                // floating card is up (the detail card is not shown in
+                // Trash); the stage in `detailCardLayer` swallows its clicks
+                // while the detail card is.
+                .dsSheetBackdropBlur(
+                    (selectedSnippet != nil && sidebarSelectionContext != .trash)
+                        || isSheetCardPresented || isMoveSheetPresented,
+                    radius: galleryBlurRadius
+                )
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
                 .toolbar {
                     sidebarToolbar
@@ -1096,10 +1087,12 @@ struct ContentView: View {
                             onMoveSelection: { snippets, collections, target in
                                 moveSelection(snippets: snippets, collections: collections, to: target)
                             },
-                            onCopySnippetToCollection: { snippet, collection in copySnippet(snippet, to: collection) }
+                            onCopySnippetToCollection: { snippet, collection in copySnippet(snippet, to: collection) },
+                            onMoveSheetPresentedChange: { isMoveSheetPresented = $0 }
                         )
-                        .blur(radius: galleryBlurRadius)
-                        .saturation(selectedSnippet == nil ? 1.0 : 0.95)
+                        // The move sheet lives inside the gallery, which
+                        // blurs everything but that card itself.
+                        .dsSheetBackdropBlur(selectedSnippet != nil || isSheetCardPresented, radius: galleryBlurRadius)
                         .allowsHitTesting(selectedSnippet == nil)
                     }
 
@@ -1115,14 +1108,10 @@ struct ContentView: View {
                         }
 
                     if isPresentingNew {
-                        Color.black
-                            .opacity(colorScheme == .dark ? 0.34 : 0.22)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
-                            }
-                            .transition(.opacity)
-                            .zIndex(3)
+                        DSSheetBackdrop {
+                            NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
+                        }
+                        .zIndex(3)
 
                         GeometryReader { proxy in
                             let w: CGFloat = 640
@@ -1161,19 +1150,15 @@ struct ContentView: View {
                         // Shown like the new-snippet sheet — not as a system
                         // sheet — so it gets the same card: thin material, and
                         // corners concentric with its round corner buttons.
-                        Color.black
-                            .opacity(colorScheme == .dark ? 0.34 : 0.22)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                // A stray click must not throw away a named
-                                // draft; an untouched new collection just closes.
-                                if editingCollection == nil,
-                                   collectionDraftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    cancelCollectionEditor()
-                                }
+                        DSSheetBackdrop {
+                            // A stray click must not throw away a named
+                            // draft; an untouched new collection just closes.
+                            if editingCollection == nil,
+                               collectionDraftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                cancelCollectionEditor()
                             }
-                            .transition(.opacity)
-                            .zIndex(5)
+                        }
+                        .zIndex(5)
 
                         GeometryReader { proxy in
                             CollectionEditorSheet(
@@ -1229,19 +1214,15 @@ struct ContentView: View {
 
     /// Editing a snippet, in the same floating card as creating one. It sits
     /// above `detailCardLayer` — edits are usually opened from the detail
-    /// card, which stays dimmed and inert underneath — and it replaces a
+    /// card, which stays inert underneath — and it replaces a
     /// system sheet, whose corners macOS sets and which could therefore never
     /// be concentric with the card's corner buttons.
     private var editSnippetLayer: some View {
         ZStack {
             if let snippet = editingSnippet {
-                Color.black
-                    .opacity(colorScheme == .dark ? 0.34 : 0.22)
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
-                    }
-                    .transition(.opacity)
+                DSSheetBackdrop {
+                    NotificationCenter.default.post(name: .init("AttemptDismissEditor"), object: nil)
+                }
 
                 GeometryReader { proxy in
                     let h = min(max(proxy.size.height * 0.88, 520), 960, max(proxy.size.height - 40, 0))

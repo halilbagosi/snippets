@@ -145,29 +145,19 @@ struct SnippetDetailView: View {
                 }
             }
             if !expanded {
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(theme.text)
-                        .frame(width: Self.cornerButtonSize, height: Self.cornerButtonSize)
-                        .contentShape(Circle())
-                        .liquidGlassSurface(
-                            in: Circle(),
-                            interactive: true,
-                            borderOpacity: 0,
-                            shadowRadius: 0,
-                            shadowY: 0,
-                            drawsFills: false
-                        )
-                }
-                .buttonStyle(GlassPressButtonStyle())
+                // The sheets' corner button, so every floating card closes
+                // with the same control.
+                DSSheetCornerButton(
+                    systemImage: "xmark",
+                    accessibilityLabel: "Close snippet",
+                    action: onClose
+                )
                 // Escape closes the card. Hidden while the preview is
                 // expanded, when Escape belongs to the expand button and
                 // collapses the preview first.
                 .keyboardShortcut(.cancelAction)
                 .padding(.top, Self.cornerButtonInset)
                 .padding(.trailing, Self.cornerButtonInset)
-                .accessibilityLabel("Close snippet")
                 .transition(.opacity)
             }
 
@@ -357,11 +347,10 @@ struct SnippetDetailView: View {
     private static let codeMinHeight: CGFloat = 240
     private static let codeMaxHeight: CGFloat = 520
 
-    /// The close and back buttons: 30pt circles (`BackButton.circle` matches)
-    /// inset this far from the card's corners.
+    /// The close and back buttons (`DSSheetCornerButton`, and
+    /// `BackButton.circle` to match) sit this far in from the card's corners.
     /// Shared with the new/edit sheets and the move sheet (`DSSheet`), so
     /// every floating card has the same corner geometry.
-    private static let cornerButtonSize: CGFloat = DSSheet.buttonSize
     private static let cornerButtonInset: CGFloat = DSSheet.buttonInset
     /// The card's radius, concentric with those corner buttons: the circle's
     /// centre is the corner arc's centre (radius = inset + button radius).
