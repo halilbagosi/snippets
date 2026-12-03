@@ -53,6 +53,10 @@ struct SnippetGalleryView: View {
     /// A card to hide while the detail card morphs out of (or back into)
     /// it, so the morph reads as that card lifting out of the grid.
     var hiddenSnippetID: PersistentIdentifier? = nil
+    /// A card to draw only where the gallery's chrome covers it, as the
+    /// morph lands: the morph's copy draws the rest, so no part is drawn
+    /// twice — the cards are translucent, and doubled they darken.
+    var underChromeSnippetID: PersistentIdentifier? = nil
     var onMoveSnippetToLibrary: ((Snippet) -> Void)? = nil
     var onMoveSnippetToCollection: ((Snippet, SnippetCollection) -> Void)? = nil
     /// Bulk move of the current selection to a target (nil = Library), handled
@@ -307,12 +311,22 @@ struct SnippetGalleryView: View {
             // extends up through the transparent toolbar via ignoresSafeArea.
             .safeAreaInset(edge: .top, spacing: 0) {
                 topBar
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .global)
+                    } action: { frame in
+                        cardGeometry?.topBarFrame = frame
+                    }
             }
             // Behind the move sheet the gallery blurs like the window does
             // behind every floating card; the sheet itself stays sharp.
             .dsSheetBackdropBlur(showMoveSheet)
 
             fab
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .global)
+                } action: { frame in
+                    cardGeometry?.newButtonFrame = frame
+                }
                 .padding(.trailing, 32)
                 .padding(.bottom, 24)
                 .dsSheetBackdropBlur(showMoveSheet)
@@ -321,6 +335,11 @@ struct SnippetGalleryView: View {
                 moveToCollectionOverlay
                     .zIndex(9)
             }
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { frame in
+            cardGeometry?.galleryFrame = frame
         }
         .onAppear {
             hasAnimatedCards = true
@@ -706,6 +725,11 @@ struct SnippetGalleryView: View {
                         )
                     }
                     .opacity(hiddenSnippetID == snippet.persistentModelID ? 0 : 1)
+                    .clipShape(
+                        UnderChromeClip(cutout: underChromeSnippetID == snippet.persistentModelID
+                            ? cardGeometry?.uncoveredRegion(of: snippet.persistentModelID) : nil),
+                        style: FillStyle(eoFill: true)
+                    )
                     // Hidden and shown in one frame: the morph's copy of the
                     // card takes over exactly where this one stops drawing.
                     .animation(nil, value: hiddenSnippetID == snippet.persistentModelID)
@@ -2055,4 +2079,59 @@ final class GalleryCardGeometry {
     }
 
     var entries: [PersistentIdentifier: Entry] = [:]
+
+    /// The gallery, its top bar and its new-snippet button, so the morph can
+    /// land under the chrome that covers the cards (see `DetailCardLanding`).
+    var galleryFrame: CGRect = .zero
+    var topBarFrame: CGRect = .zero
+    var newButtonFrame: CGRect = .zero
+    static let newButtonCornerRadius: CGFloat = 12
+
+    /// What the gallery shows of a card — the part not under its chrome — in
+    /// the card's own coordinates.
+    func uncoveredRegion(of id: PersistentIdentifier) -> Path? {
+        guard let card = entries[id]?.frame, let landing = landing(in: .zero) else { return nil }
+        let toCard = { (rect: CGRect) in rect.offsetBy(dx: -card.minX, dy: -card.minY) }
+        var path = Path(toCard(landing.viewport))
+        for cover in landing.covers {
+            path.addRoundedRect(
+                in: toCard(cover),
+                cornerSize: CGSize(
+                    width: min(landing.coverCornerRadius, cover.width / 2),
+                    height: min(landing.coverCornerRadius, cover.height / 2)
+                )
+            )
+        }
+        return path
+    }
+
+    /// What the gallery shows of its cards, in a stage covering `window`.
+    func landing(in window: CGRect) -> DetailCardLanding? {
+        guard galleryFrame.width > 0, galleryFrame.height > 0 else { return nil }
+        let top = max(galleryFrame.minY, topBarFrame.maxY)
+        let viewport = CGRect(
+            x: galleryFrame.minX, y: top,
+            width: galleryFrame.width, height: max(galleryFrame.maxY - top, 0)
+        )
+        let toStage = { (rect: CGRect) in rect.offsetBy(dx: -window.minX, dy: -window.minY) }
+        return DetailCardLanding(
+            viewport: toStage(viewport),
+            covers: newButtonFrame.isEmpty ? [] : [toStage(newButtonFrame)],
+            coverCornerRadius: Self.newButtonCornerRadius
+        )
+    }
 }
+
+/// Clips a card to what lies outside `cutout` — filled even-odd, so the
+/// covers inside the cutout show again. With no cutout it clips nothing:
+/// the rect reaches well past the card and its shadow.
+private struct UnderChromeClip: Shape {
+    var cutout: Path?
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect.insetBy(dx: -1000, dy: -1000))
+        if let cutout { path.addPath(cutout) }
+        return path
+    }
+}
+

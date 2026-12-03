@@ -173,6 +173,9 @@ struct ContentView: View {
     /// empty for as long as the detail card is open — the card is "in" the
     /// detail card — and it comes back only when a close lands on it.
     @State private var morphSourceID: PersistentIdentifier? = nil
+    /// The closing morph's copy is in place: the gallery draws its card
+    /// under its chrome, where the stage masks the copy out.
+    @State private var morphLanded = false
     @AppStorage("gallery.compactCards") private var compactCards = false
     /// False while the card flies open; see `SnippetDetailView.defersHeavyContent`.
     @State private var detailSettled = true
@@ -374,6 +377,7 @@ struct ContentView: View {
         guard id != detailTargetID else { return }
         detailTargetID = id
         let tuning = DetailMotionTuning.shared.values
+        morphLanded = false
         if let id {
             let wasClosed = presentedSnippetID == nil
             presentedSnippetID = id
@@ -436,6 +440,7 @@ struct ContentView: View {
             collapsedFrame: cardFrame,
             expandedFrame: expandedCardFrame,
             path: path,
+            landing: morphSource == nil ? nil : cardGeometry.landing(in: window),
             stretch: (detailOrigin == nil && morphSource == nil) ? 0 : tuning.warp,
             tuning: tuning,
             reduceMotion: reduceMotion,
@@ -444,11 +449,16 @@ struct ContentView: View {
                 guard selectedSnippetID != nil else { return }
                 detailSettled = true
             },
+            onLanded: {
+                guard selectedSnippetID == nil else { return }
+                morphLanded = true
+            },
             onClosed: {
                 guard selectedSnippetID == nil else { return }
                 presentedSnippetID = nil
                 morphSource = nil
                 morphSourceID = nil
+                morphLanded = false
             }
         )
     }
@@ -996,7 +1006,7 @@ struct ContentView: View {
             } else {
                 ZStack {
                     Group {
-                        DotGridBackground(gradientPalette: backgroundPalette, lightModeStrength: 0.78, focusedMode: appearanceSettings.focusedMode)
+                        DotGridBackground(gradientPalette: backgroundPalette, lightModeStrength: 0.78, mode: appearanceSettings.galleryBackground)
                             .ignoresSafeArea()
                     }
                     // Only the expanded preview softens the backdrop too; the
@@ -1081,7 +1091,8 @@ struct ContentView: View {
                             onUndoDelete: { undoLast() },
                             isDetailCardOpen: { selectedSnippetID != nil },
                             cardGeometry: cardGeometry,
-                            hiddenSnippetID: morphSourceID,
+                            hiddenSnippetID: morphLanded ? nil : morphSourceID,
+                            underChromeSnippetID: morphLanded ? morphSourceID : nil,
                             onMoveSnippetToLibrary: { snippet in moveSnippetToLibrary(snippet) },
                             onMoveSnippetToCollection: { snippet, collection in moveSnippet(snippet, to: collection) },
                             onMoveSelection: { snippets, collections, target in

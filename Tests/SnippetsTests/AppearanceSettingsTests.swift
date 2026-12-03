@@ -44,6 +44,53 @@ final class AppearanceSettingsTests: XCTestCase {
         XCTAssertEqual(AppearanceSettings(defaults: defaults).themeColorHex, "#51C278")
     }
 
+    // MARK: Gallery background
+
+    @MainActor
+    func test_freshInstall_galleryBackgroundIsAnimated() {
+        let settings = AppearanceSettings(defaults: makeDefaults())
+        XCTAssertFalse(settings.focusedMode)
+        XCTAssertFalse(settings.clearMode)
+        XCTAssertEqual(settings.galleryBackground, .animated)
+    }
+
+    @MainActor
+    func test_clearMode_turnsFocusedModeOff() {
+        let settings = AppearanceSettings(defaults: makeDefaults())
+        settings.focusedMode = true
+        settings.clearMode = true
+        XCTAssertFalse(settings.focusedMode)
+        XCTAssertEqual(settings.galleryBackground, .clear)
+    }
+
+    @MainActor
+    func test_focusedMode_turnsClearModeOff() {
+        let settings = AppearanceSettings(defaults: makeDefaults())
+        settings.clearMode = true
+        settings.focusedMode = true
+        XCTAssertFalse(settings.clearMode)
+        XCTAssertEqual(settings.galleryBackground, .focused)
+    }
+
+    @MainActor
+    func test_clearMode_persistsAcrossLaunches() {
+        let defaults = makeDefaults()
+        AppearanceSettings(defaults: defaults).clearMode = true
+        let relaunched = AppearanceSettings(defaults: defaults)
+        XCTAssertTrue(relaunched.clearMode)
+        XCTAssertFalse(relaunched.focusedMode)
+    }
+
+    @MainActor
+    func test_bothModesStoredOn_focusedWins() {
+        let defaults = makeDefaults()
+        defaults.set(true, forKey: "settings.focusedMode")
+        defaults.set(true, forKey: "settings.clearMode")
+        let settings = AppearanceSettings(defaults: defaults)
+        XCTAssertTrue(settings.focusedMode)
+        XCTAssertFalse(settings.clearMode)
+    }
+
     func test_presets_includeIconYellowAndPink() {
         let presets = Dictionary(uniqueKeysWithValues: AppearanceView.presetColors.map { ($0.name, $0.hex) })
         XCTAssertEqual(presets["Yellow"], "#FFCA00")

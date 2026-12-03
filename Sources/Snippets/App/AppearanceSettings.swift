@@ -14,6 +14,7 @@ final class AppearanceSettings {
     private enum Key {
         static let colorScheme       = "settings.colorScheme"
         static let focusedMode       = "settings.focusedMode"
+        static let clearMode         = "settings.clearMode"
         static let disableHover      = "settings.disableHoverEffects"
         static let themeColorHex     = "settings.themeColorHex"
         static let confirmSnippetDeletion = "settings.confirmSnippetDeletion"
@@ -35,9 +36,31 @@ final class AppearanceSettings {
         }
     }
 
-    /// When true, the animated gradient background is hidden.
+    /// When true, the animated gradient background is hidden behind a plain
+    /// canvas. Turning it on turns Clear Mode off: the two are alternative
+    /// gallery backgrounds.
     var focusedMode: Bool {
-        didSet { defaults.set(focusedMode, forKey: Key.focusedMode) }
+        didSet {
+            defaults.set(focusedMode, forKey: Key.focusedMode)
+            if focusedMode, clearMode { clearMode = false }
+        }
+    }
+
+    /// When true, the gallery's background is a blur of the desktop behind
+    /// the window instead of the animated gradient. Turning it on turns
+    /// Focused Mode off.
+    var clearMode: Bool {
+        didSet {
+            defaults.set(clearMode, forKey: Key.clearMode)
+            if clearMode, focusedMode { focusedMode = false }
+        }
+    }
+
+    /// The gallery background these settings pick.
+    var galleryBackground: DotGridBackground.Mode {
+        if clearMode { return .clear }
+        if focusedMode { return .focused }
+        return .animated
     }
 
     /// When true, snippet card hover effects are suppressed.
@@ -96,7 +119,11 @@ final class AppearanceSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.preferredColorScheme = defaults.string(forKey: Key.colorScheme) ?? "system"
-        self.focusedMode          = defaults.bool(forKey: Key.focusedMode)
+        let storedFocused = defaults.bool(forKey: Key.focusedMode)
+        self.focusedMode          = storedFocused
+        // Exclusive with Focused Mode; should both ever be stored on,
+        // Focused wins, as the older setting.
+        self.clearMode            = defaults.bool(forKey: Key.clearMode) && !storedFocused
         self.disableHoverEffects  = defaults.bool(forKey: Key.disableHover)
         self.themeColorHex        = defaults.string(forKey: Key.themeColorHex) ?? Self.defaultThemeColorHex
 

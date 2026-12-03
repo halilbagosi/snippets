@@ -96,7 +96,7 @@ struct EfficiencyPanel: View {
         let targets = addable.filter { $0.id == snippet.activeParamConfigID }
             + addable.filter { $0.id != snippet.activeParamConfigID }
         if !targets.isEmpty {
-            Menu {
+            DSGlassMenu {
                 ForEach(targets) { config in
                     Button {
                         onAddToConfig(suggestion, review, config.id)
@@ -109,17 +109,11 @@ struct EfficiencyPanel: View {
                     }
                 }
             } label: {
-                HStack(spacing: 3) {
-                    Text("Add to config")
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                }
-                .font(Mono.font(size: 11, weight: .semibold))
-                .foregroundStyle(accent)
+                Text("Add to config")
+                    .font(Mono.font(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .controlSize(.small)
             .help("Apply this change to an existing config and switch to it")
         }
     }
