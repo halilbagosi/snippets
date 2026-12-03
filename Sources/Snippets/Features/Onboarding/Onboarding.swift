@@ -153,6 +153,9 @@ struct OnboardingPage: Identifiable, Sendable {
         case agents
         /// Colour scheme and accent colour, applied as they are picked.
         case appearance
+        /// The gallery's background — gradient, Clear Mode or Focused Mode —
+        /// applied as it is picked. What's New only.
+        case galleryBackground
     }
 
     static let all: [OnboardingPage] = {

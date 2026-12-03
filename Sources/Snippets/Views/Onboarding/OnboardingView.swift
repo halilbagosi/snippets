@@ -2,20 +2,45 @@ import AVFoundation
 import SwiftUI
 import VideoToolbox
 
-/// The welcome tour: a Mac on a card that zooms toward each feature in turn,
-/// with the copy and screenshot blurring across on every page.
+/// The welcome tour, and What's New: a Mac on a card that zooms toward each
+/// feature in turn, with the copy and screenshot blurring across on every
+/// page. Pages turn on their own as their recording ends or their still has
+/// been up a while (``OnboardingAutoplay``).
 struct OnboardingView: View {
+    /// Which pages, and the wording around them.
+    var tour: OnboardingTourKind = .welcome
     /// Ends the tour. The presenter animates the card away and records the
     /// tour as seen.
     var onFinish: () -> Void = {}
     /// The Mac drawn on the card: the one this is running on, unless a
     /// preview picks another.
     var device: OnboardingDevice = .current
+    /// Its colour; nil follows the appearance.
+    var deviceFinish: OnboardingFinish? = OnboardingDevice.currentFinish
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.colorScheme) private var colorScheme
 
-    @State private var pager = OnboardingPager(pageCount: OnboardingPage.all.count)
+    @State private var pager: OnboardingPager
+    /// The current page's time, which fills its dot and turns the page.
+    @State private var clock = OnboardingPageClock(pageID: "")
 
-    private var page: OnboardingPage { OnboardingPage.all[pager.index] }
+    init(
+        tour: OnboardingTourKind = .welcome,
+        onFinish: @escaping () -> Void = {},
+        device: OnboardingDevice = .current,
+        deviceFinish: OnboardingFinish? = OnboardingDevice.currentFinish
+    ) {
+        self.tour = tour
+        self.onFinish = onFinish
+        self.device = device
+        self.deviceFinish = deviceFinish
+        _pager = State(initialValue: OnboardingPager(pageCount: tour.pages.count))
+    }
+
+    private var pages: [OnboardingPage] { tour.pages }
+    private var page: OnboardingPage { pages[pager.index] }
 
     private enum Layout {
         static let cardSize = CGSize(width: 540, height: 620)
@@ -38,6 +63,9 @@ struct OnboardingView: View {
         /// 20pt symbols, inset by the bar's padding.
         static let cornerButtonDiameter: CGFloat = 28
         static let cornerButtonInset: CGFloat = DSToken.Spacing.md
+        /// The blur under the top bar on zoomed pages: the bar's height
+        /// and as much again to fade out in.
+        static let topBlurHeight: CGFloat = (cornerButtonInset * 2 + cornerButtonDiameter) * 1.5
     }
 
     /// Concentric with the top bar's buttons: each circle's centre is its
@@ -63,6 +91,13 @@ struct OnboardingView: View {
             RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
         }
+        .onChange(of: pager.index, initial: true) { startClock() }
+        .onChange(of: appearsActive) { _, isActive in
+            if isActive { clock.resume(at: .now) } else { clock.pause(at: .now) }
+        }
+        // Restarted whenever the clock starts, pauses or resumes, so it
+        // always sleeps for exactly what is left.
+        .task(id: ClockKey(clock)) { await runClock() }
     }
 
     // MARK: Stage
@@ -91,7 +126,35 @@ struct OnboardingView: View {
             .opacity(page.zoom > 1 ? 1 : 0)
             .allowsHitTesting(false)
         }
+        .overlay(alignment: .top) {
+            // A magnified screen runs up under the top bar; blurring it
+            // there, fading out below the buttons, keeps the bar and the
+            // heading readable over busy shots.
+            topBlur
+                .opacity(page.zoom > 1 ? 1 : 0)
+                .allowsHitTesting(false)
+        }
         .accessibilityHidden(true)
+    }
+
+    /// The top bar's backing: the window's own material, densest behind the
+    /// buttons and gone a little below them.
+    private var topBlur: some View {
+        let fade = LinearGradient(
+            stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black, location: 0.45),
+                .init(color: .clear, location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        return ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            Color(nsColor: .windowBackgroundColor).opacity(0.25)
+        }
+        .frame(height: Layout.topBlurHeight)
+        .mask(fade)
     }
 
     private var framedDevice: some View {
@@ -103,8 +166,8 @@ struct OnboardingView: View {
             screen: device.screenRect(in: size, bleed: DeviceFrame<OnboardingDesktop>.bleed),
             tunedScreenWidth: Layout.tunedScreenWidth
         )
-        return DeviceFrame(device: device, size: size) {
-            OnboardingDesktop(page: page)
+        return DeviceFrame(device: device, finish: deviceFinish, size: size) {
+            OnboardingDesktop(page: page, isPlaying: appearsActive, onClipStart: clipStarted)
         }
         .scaleEffect(framing.scale, anchor: framing.anchor)
         .padding(.top, Layout.deviceTop)
@@ -138,8 +201,13 @@ struct OnboardingView: View {
 
     private var copy: some View {
         VStack(spacing: DSToken.Spacing.sm) {
-            PageDots(count: pager.pageCount, current: pager.index, select: go(to:))
-                .padding(.bottom, DSToken.Spacing.xxs)
+            PageDots(
+                count: pager.pageCount,
+                current: pager.index,
+                clock: autoplay == .manual ? nil : clock,
+                select: go(to:)
+            )
+            .padding(.bottom, DSToken.Spacing.xxs)
 
             VStack(spacing: DSToken.Spacing.xs) {
                 Text(page.title)
@@ -155,7 +223,7 @@ struct OnboardingView: View {
             .frame(height: 74, alignment: .top)
 
             Button(action: advance) {
-                Text(pager.isLast ? "Get Started" : "Continue")
+                Text(pager.isLast ? tour.finishTitle : "Continue")
                     .font(.system(size: 14, weight: .semibold))
                     .frame(width: 220)
                     .contentTransition(.opacity)
@@ -193,12 +261,20 @@ struct OnboardingView: View {
                     .frame(width: 20, height: 20)
             }
             .keyboardShortcut(.cancelAction)
-            .help("Skip the tour")
-            .accessibilityLabel("Skip the tour")
+            .help(Text(tour.skipTitle))
+            .accessibilityLabel(Text(tour.skipTitle))
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
         .padding(Layout.cornerButtonInset)
+        .overlay {
+            if let heading = tour.heading {
+                Text(heading)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
     }
 
     private var leadingLabel: Text {
@@ -233,26 +309,91 @@ struct OnboardingView: View {
     private func finish() {
         onFinish()
     }
+
+    // MARK: Autoplay
+
+    private var autoplay: OnboardingAutoplay {
+        OnboardingAutoplay.forPage(
+            page,
+            isLast: pager.isLast,
+            playsClip: !reduceMotion && page.windowClip?.url(for: colorScheme) != nil,
+            isEnabled: !voiceOverEnabled
+        )
+    }
+
+    /// A new page: a still's time starts now; a recording's waits for its
+    /// first frame (``clipStarted(pageID:duration:)``).
+    private func startClock() {
+        clock = OnboardingPageClock(pageID: page.id)
+        if case .still(let duration) = autoplay {
+            clock.start(duration: duration, at: .now, running: appearsActive)
+        }
+    }
+
+    /// A recording drew its first frame, with this long left to play.
+    private func clipStarted(pageID: String, duration: TimeInterval) {
+        guard pageID == clock.pageID, autoplay == .clip, !clock.hasStarted else { return }
+        clock.start(duration: duration, at: .now, running: appearsActive)
+    }
+
+    /// Sleeps out the page's time and turns it. A recording that never
+    /// starts falls back to a still's time.
+    private func runClock() async {
+        let pageID = clock.pageID
+        guard clock.hasStarted else {
+            guard autoplay == .clip else { return }
+            try? await Task.sleep(for: .seconds(OnboardingAutoplay.clipStartTimeout))
+            guard !Task.isCancelled, clock.pageID == pageID, !clock.hasStarted else { return }
+            clock.start(duration: OnboardingAutoplay.stillDuration, at: .now, running: appearsActive)
+            return
+        }
+        guard clock.isRunning, let remaining = clock.remaining(at: .now) else { return }
+        try? await Task.sleep(for: .seconds(remaining))
+        guard !Task.isCancelled, clock.pageID == pageID, page.id == pageID, !pager.isLast else { return }
+        _ = withAnimation(pageTurn) { pager.advance() }
+    }
+
+    /// What `runClock` is restarted on.
+    private struct ClockKey: Hashable {
+        let pageID: String
+        let duration: TimeInterval?
+        let resumedAt: Date?
+
+        init(_ clock: OnboardingPageClock) {
+            pageID = clock.pageID
+            duration = clock.duration
+            resumedAt = clock.resumedAt
+        }
+    }
 }
 
 // MARK: - Page dots
 
 /// The current page stretches into a capsule; the rest stay dots. Each dot
-/// jumps to its page.
+/// jumps to its page. On a page that turns by itself the current capsule is a
+/// track that fills as the page's time runs.
 private struct PageDots: View {
     let count: Int
     let current: Int
+    /// The current page's time; nil on a page that waits for Continue.
+    let clock: OnboardingPageClock?
     let select: (Int) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(0..<count, id: \.self) { index in
+                let isCurrent = index == current
                 Button {
                     select(index)
                 } label: {
                     Capsule()
-                        .fill(index == current ? Color.primary : Color.primary.opacity(0.25))
-                        .frame(width: index == current ? 18 : 6, height: 6)
+                        .fill(isCurrent && clock == nil ? Color.primary : Color.primary.opacity(0.25))
+                        .overlay(alignment: .leading) {
+                            if isCurrent, let clock {
+                                ProgressFill(clock: clock)
+                            }
+                        }
+                        .frame(width: isCurrent ? 20 : 6, height: 6)
                         // A dot is too small to aim at; the hit area spans
                         // the gap to its neighbours.
                         .padding(.horizontal, 2.5)
@@ -278,13 +419,32 @@ private struct PageDots: View {
     }
 }
 
+/// The filled part of the current page's capsule. Redrawn on its own
+/// timeline, so only the capsule updates as the time runs, not the card.
+private struct ProgressFill: View {
+    let clock: OnboardingPageClock
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !clock.isRunning)) { context in
+            GeometryReader { proxy in
+                Rectangle()
+                    .fill(Color.primary)
+                    .frame(width: proxy.size.width * clock.fraction(at: context.date))
+            }
+        }
+        .clipShape(Capsule())
+    }
+}
+
 // MARK: - Device
 
 /// A picture of the Mac the tour runs on, with the screen showing through it.
 /// The desktop is drawn under the picture, so the bezel's rounded corners
 /// and notch sit over it as they do on the real thing.
 private struct DeviceFrame<Screen: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     let device: OnboardingDevice
+    let finish: OnboardingFinish?
     let size: CGSize
     @ViewBuilder let screen: Screen
 
@@ -295,7 +455,7 @@ private struct DeviceFrame<Screen: View>: View {
     var body: some View {
         let rect = device.screenRect(in: size, bleed: Self.bleed)
 
-        Image(device.imageName)
+        Image(device.imageName(finish: finish, colorScheme: colorScheme))
             .resizable()
             .interpolation(.high)
             .frame(width: size.width, height: size.height)
@@ -321,6 +481,12 @@ private struct OnboardingDesktop: View {
     @Environment(AppearanceSettings.self) private var appearanceSettings
 
     let page: OnboardingPage
+    /// False while the window is in the background: the recording holds its
+    /// frame, as the page's clock does.
+    var isPlaying = true
+    /// A recording drew its first frame: the page it belongs to, and how long
+    /// it has left to play.
+    var onClipStart: (_ pageID: String, _ duration: TimeInterval) -> Void = { _, _ in }
 
     private static let menuBarHeight: CGFloat = 33
     /// A floating window centred on the screen, with wallpaper around it —
@@ -368,6 +534,7 @@ private struct OnboardingDesktop: View {
                 // spring is a quick press response, which makes the swap read
                 // as a cut; the shots dissolve on a slower curve instead.
                 .animation(Self.accentDissolve, value: appearanceSettings.themeColorHex)
+                .animation(Self.accentDissolve, value: appearanceSettings.galleryBackground)
 
                 if page.controls == .agents {
                     AgentSession(scale: scale)
@@ -393,10 +560,17 @@ private struct OnboardingDesktop: View {
     }
 
     /// The appearance page shows the gallery in the accent you pick: one shot
-    /// per preset, and the nearest of them for a custom colour.
+    /// per preset, and the nearest of them for a custom colour. What's New's
+    /// Clear Mode page shows the background you pick.
     private var windowImage: String {
-        guard page.controls == .appearance else { return page.windowImage }
-        return OnboardingPage.accentWindowImage(forHex: appearanceSettings.themeColorHex)
+        switch page.controls {
+        case .appearance:
+            OnboardingPage.accentWindowImage(forHex: appearanceSettings.themeColorHex)
+        case .galleryBackground:
+            OnboardingPage.galleryBackgroundWindowImage(for: appearanceSettings.galleryBackground)
+        case .agents, nil:
+            page.windowImage
+        }
     }
 
     private func screenshot(
@@ -412,7 +586,10 @@ private struct OnboardingDesktop: View {
             .frame(width: frame.width * scale, height: frame.height * scale)
             .overlay(alignment: .topLeading) {
                 if let clip, !reduceMotion, let url = clip.url(for: colorScheme) {
-                    LoopingClip(url: url)
+                    let pageID = page.id
+                    LoopingClip(url: url, isPlaying: isPlaying) { duration in
+                        onClipStart(pageID, duration)
+                    }
                         // A new appearance is a different recording.
                         .id(url)
                         .frame(width: clip.frame.width * scale, height: clip.frame.height * scale)
@@ -486,18 +663,27 @@ private enum Dissolve {
 /// rasterises it, and paints over the fade at the bottom of the stage.
 private struct LoopingClip: View {
     let url: URL
+    var isPlaying = true
+    /// Called once, when the first frame is up, with the time the recording
+    /// has left to play.
+    var onStart: (TimeInterval) -> Void = { _ in }
 
     @State private var player = LoopingClipPlayer()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying)) { context in
             if let frame = player.frame(at: context.date) {
                 Image(decorative: frame, scale: 1)
                     .resizable()
                     .interpolation(.high)
             }
         }
-        .onAppear { player.play(url) }
+        .onAppear {
+            player.onFirstFrame = onStart
+            player.play(url)
+            player.setPlaying(isPlaying)
+        }
+        .onChange(of: isPlaying) { _, playing in player.setPlaying(playing) }
         .onDisappear { player.stop() }
     }
 }
@@ -512,6 +698,10 @@ private final class LoopingClipPlayer {
     private var loopObserver: NSObjectProtocol?
     /// The last frame decoded, held while the player has nothing newer.
     private var current: CGImage?
+    /// Told once, when the first frame decodes, how long is left to play.
+    /// Called after the frame is drawn, not during it: the view it reports
+    /// to changes state in response.
+    var onFirstFrame: ((TimeInterval) -> Void)?
 
     func play(_ url: URL) {
         guard player.currentItem == nil else { return }
@@ -533,7 +723,13 @@ private final class LoopingClipPlayer {
         player.play()
     }
 
+    func setPlaying(_ playing: Bool) {
+        guard player.currentItem != nil else { return }
+        if playing { player.play() } else { player.pause() }
+    }
+
     func stop() {
+        onFirstFrame = nil
         player.pause()
         if let loopObserver { NotificationCenter.default.removeObserver(loopObserver) }
         loopObserver = nil
@@ -549,7 +745,15 @@ private final class LoopingClipPlayer {
         else { return current }
         var image: CGImage?
         VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
-        if let image { current = image }
+        if let image {
+            if current == nil, let onFirstFrame, let item = player.currentItem {
+                self.onFirstFrame = nil
+                let total = item.duration.seconds
+                let left = total.isFinite ? max(0, total - time.seconds) : OnboardingAutoplay.stillDuration
+                Task { @MainActor in onFirstFrame(left) }
+            }
+            current = image
+        }
         return current
     }
 }
@@ -702,6 +906,8 @@ private struct OnboardingControls: View {
                 ColorSchemePicker(tileSize: CGSize(width: 78, height: 50), spacing: 16)
                 AccentColorPicker(spacing: 4)
             }
+        case .galleryBackground:
+            GalleryBackgroundPicker(tileSize: CGSize(width: 104, height: 68), spacing: 18)
         }
     }
 }
@@ -781,50 +987,78 @@ private struct AgentControls: View {
 /// are the system's (about 10pt) and cannot be made concentric with the
 /// card's corner buttons. It stays modal the way the sheet was — the shade
 /// takes every click, and the card's own buttons carry Return and Escape.
-private struct OnboardingTour: ViewModifier {
+///
+/// Shows the welcome tour on a first launch, and What's New on the first
+/// launch of a release with news for someone who has taken the tour before.
+private struct TourPresenter: ViewModifier {
     @Environment(Onboarding.self) private var onboarding
+    @Environment(WhatsNew.self) private var whatsNew
     @Environment(LicenseAgreement.self) private var agreement
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The welcome tour wins if both are asked for at once; What's New then
+    /// follows it only if it was asked for from the Help menu, since
+    /// finishing the tour marks the release's news seen.
+    private var presented: OnboardingTourKind? {
+        if onboarding.isPresented { return .welcome }
+        if whatsNew.isPresented { return .whatsNew }
+        return nil
+    }
 
     func body(content: Content) -> some View {
         content
             // Until the license is agreed to, its gate starts the tour once
             // its own sheet has gone.
-            .task { if agreement.isAccepted { onboarding.presentIfNeeded() } }
+            .task {
+                if agreement.isAccepted {
+                    onboarding.presentIfNeeded()
+                    whatsNew.presentIfNeeded(hasCompletedOnboarding: onboarding.hasCompleted)
+                }
+            }
             // The window behind the tour blurs like it does behind every
             // floating card.
-            .dsSheetBackdropBlur(onboarding.isPresented)
+            .dsSheetBackdropBlur(presented != nil)
             .overlay {
-                if onboarding.isPresented {
+                if let tour = presented {
                     ZStack {
                         // Swallows clicks: the tour is finished from its own buttons.
                         DSSheetBackdrop()
-                        OnboardingView(onFinish: finish)
+                        OnboardingView(tour: tour, onFinish: { finish(tour) })
+                            .id(tour)
                             .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 30, x: 0, y: 18)
                             .transition(cardTransition)
                     }
                 }
             }
-            .animation(DSToken.Motion.overlay, value: onboarding.isPresented)
+            .animation(DSToken.Motion.overlay, value: presented)
     }
 
     private var cardTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94))
     }
 
-    private func finish() {
+    private func finish(_ tour: OnboardingTourKind) {
         withAnimation(DSToken.Motion.overlay) {
-            onboarding.complete()
+            switch tour {
+            case .welcome:
+                onboarding.complete()
+                // The tour showed the app as it is now; its news would only
+                // repeat it.
+                whatsNew.markSeen()
+            case .whatsNew:
+                whatsNew.complete()
+            }
         }
     }
 }
 
 extension View {
-    /// Presents the welcome tour on first launch, and whenever Help ▸ Welcome
-    /// to Snippets asks for it. Attach once, at the app's root.
+    /// Presents the welcome tour on first launch and What's New after an
+    /// update, and either whenever the Help menu asks for it. Attach once, at
+    /// the app's root.
     func onboardingTour() -> some View {
-        modifier(OnboardingTour())
+        modifier(TourPresenter())
     }
 }
 
@@ -833,13 +1067,17 @@ extension View {
 }
 
 #Preview("MacBook Air") {
-    OnboardingView(device: .macBookAir13)
+    OnboardingView(device: .macBookAir13, deviceFinish: .skyBlue)
 }
 
 #Preview("iMac") {
-    OnboardingView(device: .iMac)
+    OnboardingView(device: .iMac, deviceFinish: .orange)
 }
 
 #Preview("Studio Display") {
     OnboardingView(device: .studioDisplay)
+}
+
+#Preview("What's New") {
+    OnboardingView(tour: .whatsNew)
 }

@@ -5,12 +5,17 @@ import SwiftUI
 struct HelpCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     let onboarding: Onboarding
+    let whatsNew: WhatsNew
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
             Button("Welcome to Snippets") {
                 MainWindowOpener.activate()
                 onboarding.present()
+            }
+            Button("What's New in Snippets") {
+                MainWindowOpener.activate()
+                whatsNew.present()
             }
             Divider()
             Link("Snippets Support", destination: AppLinks.support)
