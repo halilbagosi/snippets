@@ -99,6 +99,23 @@ final class OnboardingTests: XCTestCase {
         }
     }
 
+    /// A recording that plays once ends on the next page's shot, so it needs
+    /// a next page, and one it turns to by itself.
+    func test_aClipThatPlaysOnceLeadsIntoTheNextPage() {
+        let pages = OnboardingPage.all
+        let once = pages.indices.filter { pages[$0].windowClip?.loops == false }
+        XCTAssertFalse(once.isEmpty)
+        for index in once {
+            XCTAssertLessThan(index, pages.count - 1, pages[index].id)
+            XCTAssertEqual(
+                OnboardingAutoplay.forPage(pages[index], isLast: false, playsClip: true, isEnabled: true),
+                .clip,
+                pages[index].id
+            )
+        }
+        XCTAssertEqual(pages.first { $0.id == "previews" }?.windowClip?.loops, false)
+    }
+
     func test_everyPresetAccentHasAGalleryShot() {
         for preset in AppearanceView.presetColors {
             let image = OnboardingPage.accentWindowImage(forHex: preset.hex)

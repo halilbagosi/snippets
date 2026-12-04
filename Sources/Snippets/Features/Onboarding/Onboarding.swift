@@ -83,14 +83,14 @@ struct OnboardingPager: Equatable {
     }
 }
 
-/// A looping screen recording laid over a window shot, so a feature that
-/// moves is shown moving.
+/// A screen recording laid over a window shot, so a feature that moves is
+/// shown moving.
 ///
 /// Recorded from the same window the shot was taken of, just after it, so it
 /// lines up with the still underneath — which stays in place as the poster
 /// before the first frame decodes, and as the whole picture under Reduce
-/// Motion. Each recording ends where it began and dissolves its last second
-/// into its first, so the loop has no seam.
+/// Motion. A looping recording ends where it began and dissolves its last
+/// second into its first, so the loop has no seam.
 struct OnboardingClip: Sendable {
     /// Bundled as `<name>-light.<fileExtension>` and `<name>-dark.…`.
     let name: String
@@ -99,6 +99,11 @@ struct OnboardingClip: Sendable {
     let fileExtension: String
     /// Where the recording sits in the window, in the shot's points.
     var frame = CGRect(x: 0, y: 0, width: 1216, height: 772)
+    /// False for a recording that leads into the next page: it plays once
+    /// and holds its last frame, which is the next page's shot, so the page
+    /// turn picks up where it stopped. Such a recording has no dissolve back
+    /// to its start.
+    var loops = true
 
     func url(for colorScheme: ColorScheme) -> URL? {
         let variant = colorScheme == .dark ? "dark" : "light"
@@ -267,17 +272,15 @@ struct OnboardingPage: Identifiable, Sendable {
             title: "Live Previews",
             subtitle: "HTML, React, shaders and Swift run right\ninside the snippet.",
             windowImage: "OnboardingPreview",
-            windowClip: OnboardingClip(
-                name: "OnboardingPreview",
-                fileExtension: "mp4",
-                frame: CGRect(x: 116, y: 347, width: 984, height: 243)
-            ),
+            // Ends with the expand button opening the preview to the whole
+            // window, which is where "parameters" picks up.
+            windowClip: OnboardingClip(name: "OnboardingPreview", fileExtension: "mov", loops: false),
             panelImage: nil,
-            zoom: 1.45,
-            focus: .window(CGPoint(x: 756, y: 573))
+            zoom: 1.35,
+            focus: .window(CGPoint(x: 756, y: 520))
         ),
-        // The same snippet as "previews", scrolled down to its parameters, so
-        // the page turn reads as one preview opening up its controls.
+        // The same snippet as "previews", expanded with its parameters under
+        // it, so the page turn reads as one preview opening up its controls.
         OnboardingPage(
             id: "parameters",
             title: "Tweak It Live",
@@ -286,11 +289,13 @@ struct OnboardingPage: Identifiable, Sendable {
             windowClip: OnboardingClip(
                 name: "OnboardingParameters",
                 fileExtension: "mp4",
-                frame: CGRect(x: 110, y: 160, width: 996, height: 538)
+                frame: CGRect(x: 20, y: 70, width: 1176, height: 684)
             ),
             panelImage: nil,
+            // The same zoom as "previews": the page turns on the frame that
+            // recording stopped on, and only the copy changes.
             zoom: 1.35,
-            focus: .window(CGPoint(x: 756, y: 534))
+            focus: .window(CGPoint(x: 756, y: 520))
         ),
         OnboardingPage(
             id: "quick-copy",

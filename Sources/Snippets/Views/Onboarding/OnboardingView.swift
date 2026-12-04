@@ -587,7 +587,7 @@ private struct OnboardingDesktop: View {
             .overlay(alignment: .topLeading) {
                 if let clip, !reduceMotion, let url = clip.url(for: colorScheme) {
                     let pageID = page.id
-                    LoopingClip(url: url, isPlaying: isPlaying) { duration in
+                    LoopingClip(url: url, loops: clip.loops, isPlaying: isPlaying) { duration in
                         onClipStart(pageID, duration)
                     }
                         // A new appearance is a different recording.
@@ -655,14 +655,15 @@ private enum Dissolve {
     }
 }
 
-/// Plays a bundled clip on a loop, drawn as SwiftUI images rather than through
-/// an `AVPlayerLayer`.
+/// Plays a bundled clip on a loop — or once, holding its last frame — drawn as
+/// SwiftUI images rather than through an `AVPlayerLayer`.
 ///
 /// The tour blurs, zooms, clips and fades this shot. An AppKit-hosted player
 /// would sit outside all of that: it flashes white when a transition
 /// rasterises it, and paints over the fade at the bottom of the stage.
 private struct LoopingClip: View {
     let url: URL
+    var loops = true
     var isPlaying = true
     /// Called once, when the first frame is up, with the time the recording
     /// has left to play.
@@ -680,7 +681,7 @@ private struct LoopingClip: View {
         }
         .onAppear {
             player.onFirstFrame = onStart
-            player.play(url)
+            player.play(url, loops: loops)
             player.setPlaying(isPlaying)
         }
         .onChange(of: isPlaying) { _, playing in player.setPlaying(playing) }
@@ -688,7 +689,8 @@ private struct LoopingClip: View {
     }
 }
 
-/// An `AVPlayer` looping one item, read back a frame at a time.
+/// An `AVPlayer` looping one item (or playing it once), read back a frame at
+/// a time.
 @MainActor
 private final class LoopingClipPlayer {
     private let player = AVPlayer()
@@ -703,16 +705,19 @@ private final class LoopingClipPlayer {
     /// to changes state in response.
     var onFirstFrame: ((TimeInterval) -> Void)?
 
-    func play(_ url: URL) {
+    func play(_ url: URL, loops: Bool) {
         guard player.currentItem == nil else { return }
         let item = AVPlayerItem(url: url)
         item.add(output)
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
-        player.actionAtItemEnd = .none
+        // Played once, the player stops on the last frame and ``frame(at:)``
+        // keeps returning it.
+        player.actionAtItemEnd = loops ? .none : .pause
         player.replaceCurrentItem(with: item)
-        // Each clip's end already dissolves into its start, so a plain seek
-        // back loops it without a seam.
+        guard loops else { return player.play() }
+        // Each looping clip's end already dissolves into its start, so a
+        // plain seek back loops it without a seam.
         loopObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,

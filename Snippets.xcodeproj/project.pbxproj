@@ -200,8 +200,8 @@
 		C5A1D0E2B7F94C3A8E6D2003 /* OnboardingOrganize-light.mov in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2004 /* OnboardingOrganize-light.mov */; };
 		C5A1D0E2B7F94C3A8E6D2005 /* OnboardingParameters-dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2006 /* OnboardingParameters-dark.mp4 */; };
 		C5A1D0E2B7F94C3A8E6D2007 /* OnboardingParameters-light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2008 /* OnboardingParameters-light.mp4 */; };
-		C5A1D0E2B7F94C3A8E6D2011 /* OnboardingPreview-dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mp4 */; };
-		C5A1D0E2B7F94C3A8E6D2013 /* OnboardingPreview-light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mp4 */; };
+		C5A1D0E2B7F94C3A8E6D2011 /* OnboardingPreview-dark.mov in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mov */; };
+		C5A1D0E2B7F94C3A8E6D2013 /* OnboardingPreview-light.mov in Resources */ = {isa = PBXBuildFile; fileRef = C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mov */; };
 		0B0A2D0100000000000000F7 /* WhatsNewDropdowns-dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000F8 /* WhatsNewDropdowns-dark.mp4 */; };
 		0B0A2D0100000000000000F5 /* WhatsNewDropdowns-light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 0B0A2D0100000000000000F6 /* WhatsNewDropdowns-light.mp4 */; };
 		C6C3F6B866BAD5A697725954 /* CollectionMoveTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B312587778E5F792F91D4E8 /* CollectionMoveTree.swift */; };
@@ -450,8 +450,8 @@
 		C5A1D0E2B7F94C3A8E6D2004 /* OnboardingOrganize-light.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "OnboardingOrganize-light.mov"; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2006 /* OnboardingParameters-dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingParameters-dark.mp4"; sourceTree = "<group>"; };
 		C5A1D0E2B7F94C3A8E6D2008 /* OnboardingParameters-light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingParameters-light.mp4"; sourceTree = "<group>"; };
-		C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingPreview-dark.mp4"; sourceTree = "<group>"; };
-		C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "OnboardingPreview-light.mp4"; sourceTree = "<group>"; };
+		C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "OnboardingPreview-dark.mov"; sourceTree = "<group>"; };
+		C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "OnboardingPreview-light.mov"; sourceTree = "<group>"; };
 		0B0A2D0100000000000000F8 /* WhatsNewDropdowns-dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "WhatsNewDropdowns-dark.mp4"; sourceTree = "<group>"; };
 		0B0A2D0100000000000000F6 /* WhatsNewDropdowns-light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "WhatsNewDropdowns-light.mp4"; sourceTree = "<group>"; };
 		C705146AEB83C4F2B48E87D9 /* ColorExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorExtensions.swift; sourceTree = "<group>"; };
@@ -535,8 +535,8 @@
 				77AF4491E0E2EED462C1D90D /* Assets.xcassets */,
 				B2E5F8806A5B4C785DC1EC71 /* WebPreview */,
 				757E7F34577C563AEFCB24FA /* PrivacyInfo.xcprivacy */,
-				C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mp4 */,
-				C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mp4 */,
+				C5A1D0E2B7F94C3A8E6D2012 /* OnboardingPreview-dark.mov */,
+				C5A1D0E2B7F94C3A8E6D2014 /* OnboardingPreview-light.mov */,
 				0B0A2D0100000000000000F8 /* WhatsNewDropdowns-dark.mp4 */,
 				0B0A2D0100000000000000F6 /* WhatsNewDropdowns-light.mp4 */,
 				C5A1D0E2B7F94C3A8E6D2002 /* OnboardingOrganize-dark.mov */,
@@ -1122,8 +1122,8 @@
 			files = (
 				18842E040399CB803941F5F9 /* Assets.xcassets in Resources */,
 				05C84AB0AD5549D7F7069E6E /* PrivacyInfo.xcprivacy in Resources */,
-				C5A1D0E2B7F94C3A8E6D2011 /* OnboardingPreview-dark.mp4 in Resources */,
-				C5A1D0E2B7F94C3A8E6D2013 /* OnboardingPreview-light.mp4 in Resources */,
+				C5A1D0E2B7F94C3A8E6D2011 /* OnboardingPreview-dark.mov in Resources */,
+				C5A1D0E2B7F94C3A8E6D2013 /* OnboardingPreview-light.mov in Resources */,
 				0B0A2D0100000000000000F7 /* WhatsNewDropdowns-dark.mp4 in Resources */,
 				0B0A2D0100000000000000F5 /* WhatsNewDropdowns-light.mp4 in Resources */,
 				C5A1D0E2B7F94C3A8E6D2001 /* OnboardingOrganize-dark.mov in Resources */,
