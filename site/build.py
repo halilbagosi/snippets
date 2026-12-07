@@ -52,6 +52,7 @@ SHELL = """<!doctype html>
   <link rel="stylesheet" href="../style.css">
   <script>try{{var n=navigator;if(/iPhone|iPad|iPod|Android/i.test(n.userAgent))document.documentElement.dataset.device="mobile"}}catch(e){{}}</script>
   <script src="../site.js" defer></script>
+  <script data-goatcounter="https://snippetsapp.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
   <div class="backdrop" aria-hidden="true">
@@ -108,7 +109,7 @@ def header(base, current):
 {links}
     </nav>
     <a class="btn btn-glass btn-sponsor" href="{SPONSOR}" target="_blank" rel="noopener"><svg viewBox="0 -.55 16 16" fill="currentColor" aria-hidden="true"><path d="M8 14.2 6.9 13.2C3 9.7.5 7.4.5 4.6.5 2.4 2.2.7 4.4.7c1.2 0 2.5.6 3.6 1.8C9.1 1.3 10.4.7 11.6.7c2.2 0 3.9 1.7 3.9 3.9 0 2.8-2.5 5.1-6.4 8.6z"/></svg><span>Support Snippets</span></a>
-    <a class="btn btn-primary" href="{DOWNLOAD}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg><span>download</span></a>
+    <a class="btn btn-primary" href="{DOWNLOAD}" data-goatcounter-click="download-dmg" data-goatcounter-title="Snippets.dmg"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg><span>download</span></a>
   </header>
 """
 
