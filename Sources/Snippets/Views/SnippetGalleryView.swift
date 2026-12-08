@@ -1284,21 +1284,28 @@ struct SnippetGalleryView: View {
                             ) {
                                 let toDeleteSnippets = viewModel.selectedSnippets(from: displaySnippets)
                                 let toDeleteCollections = viewModel.selectedCollections(from: subcollections)
+                                let exitSelectMode = {
+                                    withAnimation(DSToken.Motion.toggle) {
+                                        viewModel.clearSelectionAndExitSelectMode()
+                                    }
+                                }
                                 if isTrashMode {
                                     for snip in toDeleteSnippets {
                                         requestPermanentDelete(snip)
                                     }
                                     for coll in toDeleteCollections { onPermanentDeleteCollection?(coll) }
+                                    exitSelectMode()
                                 } else if let onDeleteSelection {
-                                    onDeleteSelection(toDeleteSnippets, toDeleteCollections) {}
+                                    // Runs only once the delete is confirmed (or
+                                    // at once when no dialog is needed): cancelling
+                                    // the dialog keeps the selection.
+                                    onDeleteSelection(toDeleteSnippets, toDeleteCollections, exitSelectMode)
                                 } else {
                                     for snip in toDeleteSnippets {
                                         requestDelete(snip)
                                     }
                                     for coll in toDeleteCollections { onDeleteCollection?(coll) }
-                                }
-                                withAnimation(DSToken.Motion.toggle) {
-                                    viewModel.clearSelectionAndExitSelectMode()
+                                    exitSelectMode()
                                 }
                             }
                             .disabled(viewModel.selectedForAction.isEmpty)
