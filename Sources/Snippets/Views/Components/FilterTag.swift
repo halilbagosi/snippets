@@ -12,7 +12,12 @@ struct FilterTag: View {
     /// (`collections:none` ↔ `collections:all`) never resizes the chip and
     /// shifts its neighbours.
     var reservedLabel: String? = nil
+    /// `true` draws a capsule, to sit beside native small menus/buttons
+    /// (which macOS 26 draws as capsules) instead of the gallery chips' 7pt corners.
+    var isCapsule: Bool = false
     let action: () -> Void
+
+    private static let height: CGFloat = 24
 
     private var theme: Theme { Theme.current(colorScheme) }
 
@@ -59,13 +64,13 @@ struct FilterTag: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 10)
-            .frame(height: 24)
+            .frame(height: Self.height)
             .foregroundStyle(resolvedForeground)
             // No fill under the glass: like a rim, it is a static layer that
             // doesn't follow the glass as it morphs. The glass tint alone
             // carries the selected state.
             .liquidGlassSurface(
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous),
+                in: RoundedRectangle(cornerRadius: isCapsule ? Self.height / 2 : 7, style: .continuous),
                 interactive: true,
                 // No rim and no fills: SwiftUI draws those on the static
                 // frame, so they stay put while the glass morphs under them.

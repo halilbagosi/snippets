@@ -1,0 +1,90 @@
+<h1 class="headline reveal">Preview GLSL and Metal shaders live on your Mac</h1>
+<p class="lede reveal">Paste a fragment shader into Snippets and it runs next to the source. Shadertoy-style
+GLSL and Metal shaders both work, and every uniform you mark becomes a slider or color well you
+can drag while you watch.</p>
+
+<p>Shader experiments tend to end up in forgotten browser tabs and throwaway Xcode projects.
+Snippets keeps them in one searchable library instead, as a code snippet manager that can also
+run them: GLSL renders with WebGL 2, and Metal compiles and runs on your Mac’s GPU.</p>
+
+<h2>GLSL: paste a Shadertoy shader</h2>
+<p>Create a snippet, set its language to GLSL (Snippets usually detects it), and switch the panel
+from <strong>source</strong> to <strong>preview</strong>. A fragment shader without a
+<code>#version</code> line gets everything it needs from Snippets:</p>
+<ul>
+  <li>the uniforms <code>iTime</code>, <code>iResolution</code> and <code>iMouse</code>, the same
+  names Shadertoy uses;</li>
+  <li>an output, <code>fragColor</code>;</li>
+  <li>a <code>main()</code> that calls your <code>mainImage</code>, if you wrote one.</li>
+</ul>
+<p>So most Shadertoy shaders run as they are:</p>
+<pre><code>uniform float speed;  // = 1.5
+uniform vec3 tint;    // = #4f8cff
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;
+    float wave = 0.5 + 0.5 * sin(uv.x * 10.0 + iTime * speed);
+    fragColor = vec4(tint * wave, 1.0);
+}</code></pre>
+<p>Writing your own <code>void main()</code> works too. A shader that starts with its own
+<code>#version</code> line is left exactly as written.</p>
+
+<h2>Metal: write just the fragment function</h2>
+<p>For Metal, a fragment function is enough. Snippets adds <code>metal_stdlib</code>, a
+full-screen vertex function, a <code>VertexOut</code> with <code>position</code> and
+<code>uv</code>, and a <code>SnippetUniforms</code> struct with <code>time</code>,
+<code>resolution</code> and <code>mouse</code> at buffer 0:</p>
+<pre><code>struct SnippetParams {
+    float speed;  // = 1.5
+    float3 tint;  // = #4f8cff
+};
+
+fragment float4 mainImage(VertexOut in [[stage_in]],
+                          constant SnippetUniforms&amp; u [[buffer(0)]],
+                          constant SnippetParams&amp; p [[buffer(1)]]) {
+    float wave = 0.5 + 0.5 * sin(in.uv.x * 10.0 + u.time * p.speed);
+    return float4(p.tint * wave, 1.0);
+}</code></pre>
+<p>A shader that includes <code>metal_stdlib</code> itself is compiled as written and can bring
+its own vertex function. This makes Snippets a quick Metal shader playground: no Xcode project, no
+render pipeline boilerplate.</p>
+
+<h2>Turn uniforms into sliders</h2>
+<p>Add a trailing <code>// = value</code> comment to a uniform and Snippets shows a control for it
+beside the preview:</p>
+<ul>
+  <li><code>float</code> and <code>int</code> become sliders: <code>// = 1.5</code>;</li>
+  <li><code>bool</code> (GLSL) becomes a switch: <code>// = true</code>;</li>
+  <li><code>vec3</code> and <code>vec4</code> in GLSL, or <code>float3</code> and
+  <code>float4</code> in Metal, become color wells: <code>// = #ff0044</code>.</li>
+</ul>
+<p>In GLSL, any <code>uniform</code> other than the built-in three gets a control. In Metal, it’s
+the fields of a <code>struct SnippetParams</code>, which Snippets binds at fragment buffer 1 in
+the order you declare them. Drag a control and the shader updates as you move it. When a tuning is
+worth keeping, save it as a named config. The values you started with are kept as
+<strong>Default</strong>, so you can always switch back.</p>
+
+<h2>Reuse noise and helper functions</h2>
+<p>Keep your noise, SDF and color helpers as snippets of their own, and add them to a shader’s
+<strong>connections</strong> in the editor. Connected snippets are placed above the shader before
+it compiles, so one copy of <code>fbm()</code> serves every shader that needs it.</p>
+
+<h2>Common questions</h2>
+<div class="faq">
+<details>
+  <summary>Does the preview run automatically?</summary>
+  <p>Not at first. Previewing runs code, so by default Snippets waits for you to press
+  <strong>Run</strong>. Turn on <strong>Run Previews Automatically</strong> in
+  <strong>Settings ▸ Preferences</strong> to run GLSL and Metal previews as soon as you open
+  them.</p>
+</details>
+<details>
+  <summary>Can I preview a vertex shader?</summary>
+  <p>The preview draws a full-screen pass, so it’s built for fragment shaders. A complete Metal
+  shader can supply its own vertex function.</p>
+</details>
+<details>
+  <summary>Where are compile errors shown?</summary>
+  <p>In the preview itself, so you can fix the line and run again.</p>
+</details>
+</div>

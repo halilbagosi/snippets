@@ -437,7 +437,7 @@ struct ModernSidebar: View {
     @ViewBuilder
     private func moveToMenu(_ snippet: Snippet) -> some View {
         Menu("Move to") {
-            if !snippet.collections.isEmpty {
+            if snippet.collections.contains(where: { !$0.isDeleted }) {
                 Button { onMoveSnippetToLibrary(snippet) } label: {
                     Label("All Snippets", systemImage: "square.grid.2x2")
                 }
@@ -615,7 +615,7 @@ private struct CollectionTreeRow: View {
         .contextMenu {
             Button { onEditSnippet(snippet) } label: { Label("Edit snippet", systemImage: "pencil") }
             Menu("Move to") {
-                if !snippet.collections.isEmpty {
+                if snippet.collections.contains(where: { !$0.isDeleted }) {
                     Button { onMoveSnippetToLibrary(snippet) } label: { Label("All Snippets", systemImage: "square.grid.2x2") }
                 }
                 let targetCollections = collections.filter { target in
