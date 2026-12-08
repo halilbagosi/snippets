@@ -532,6 +532,9 @@ struct ContentView: View {
         // the card: while it is up the card is covered and must not answer
         // Escape or clicks.
         let isEditorOpen = editingSnippet != nil
+        // The card stays on stage through its close, after the selection
+        // has already gone.
+        let isClosing = selectedSnippetID == nil
         // Read inside the stage's view graph, so expanding animates the
         // card's chrome and contents along with its frame.
         return StageExpansionReader(layout: stageLayout) { expanded in
@@ -569,11 +572,27 @@ struct ContentView: View {
             .disabled(isEditorOpen)
             // The sheets' card surface — thin material, rim and shadow — in
             // the card's current radius, which grows with an expanded preview.
-            .dsSheetCard(cornerRadius: radius)
+            // Tinted with the language colour, like a gallery card on hover.
+            // Closing, the tint drains while the card shrinks, so it is gone
+            // by the time the card cross-fades into the untinted gallery
+            // card — rather than snapping off in that short hand-over.
+            .dsSheetCard(
+                cornerRadius: radius,
+                tint: theme.accentColor(for: snippet.language).saturation(10)
+                    .opacity(isClosing ? 0 : 1),
+                tintAnimation: isClosing ? closingTintAnimation : DSToken.Motion.hover
+            )
             // Under the edit sheet the card is backdrop like the rest of the
             // window, so it takes the same blur.
             .dsSheetBackdropBlur(isEditorOpen)
         }
+    }
+
+    /// The detail card's tint draining as it closes: done by the time the
+    /// card has finished fading into the gallery card.
+    private var closingTintAnimation: Animation {
+        let tuning = DetailMotionTuning.shared.values
+        return .smooth(duration: (tuning.morphCloseHandoverDelay + tuning.morphFadeOutDuration) * tuning.slowMotion)
     }
 
     /// Margin between the window and an expanded preview's card: enough of
