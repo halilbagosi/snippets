@@ -127,23 +127,77 @@ struct ConfigNameField: View {
         draftName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    @FocusState private var isFocused: Bool
+
+    private var canSave: Bool { !trimmedName.isEmpty }
+
+    /// Matches `FilterTag`'s chips, so the field sits level with the
+    /// save chip and the code/preview toggle beside it.
+    private static let height: CGFloat = 24
+
     var body: some View {
         HStack(spacing: 6) {
-            TextField("config name", text: $draftName)
-                .textFieldStyle(.roundedBorder)
-                .font(Mono.font(size: 10))
-                .frame(width: 120)
+            HStack(spacing: 6) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(Mono.font(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.safeAccentText(accent))
+                TextField(
+                    "config name", text: $draftName,
+                    prompt: Text("config name").foregroundStyle(theme.textFaint)
+                )
+                .textFieldStyle(.plain)
+                .font(Mono.font(size: 11, weight: .semibold))
+                .foregroundStyle(theme.text)
+                .focused($isFocused)
                 .onSubmit(commit)
-            Button("save") { commit() }
-                .buttonStyle(.plain)
-                .font(Mono.font(size: 10, weight: .semibold))
-                .foregroundStyle(accent)
-                .disabled(trimmedName.isEmpty)
-            Button("cancel") { onCancel() }
-                .buttonStyle(.plain)
-                .font(Mono.font(size: 10))
-                .foregroundStyle(theme.textMuted)
+                .onExitCommand(perform: onCancel)
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 168, height: Self.height)
+            .liquidGlassSurface(
+                in: Capsule(),
+                borderOpacity: 0,
+                shadowRadius: 0,
+                shadowY: 0,
+                glassTint: accent.opacity(0.08),
+                drawsFills: false
+            )
+            // The focus ring: the accent rim says where typing goes.
+            .overlay {
+                Capsule()
+                    .strokeBorder(accent.opacity(isFocused ? 0.6 : 0.25), lineWidth: 1)
+            }
+            .animation(DSToken.Motion.selection, value: isFocused)
+
+            FilterTag(
+                label: "save", icon: "checkmark",
+                accent: accent, isSelected: canSave, isCapsule: true,
+                action: commit
+            )
+            .disabled(!canSave)
+            .opacity(canSave ? 1 : 0.5)
+
+            Button(action: onCancel) {
+                Image(systemName: "xmark")
+                    .font(Mono.font(size: 9, weight: .bold))
+                    .foregroundStyle(theme.textMuted)
+                    .frame(width: Self.height, height: Self.height)
+                    .liquidGlassSurface(
+                        in: Circle(),
+                        interactive: true,
+                        borderOpacity: 0,
+                        shadowRadius: 0,
+                        shadowY: 0,
+                        glassTint: theme.textMuted.opacity(0.08),
+                        drawsFills: false
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(GlassPressButtonStyle())
+            .help("Cancel (esc)")
+            .accessibilityLabel("Cancel")
         }
+        .onAppear { isFocused = true }
     }
 
     private func commit() {

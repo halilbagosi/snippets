@@ -753,7 +753,7 @@ struct SnippetGalleryView: View {
                                 Label("Edit snippet", systemImage: "pencil")
                             }
                             Menu {
-                                if !snippet.collections.isEmpty {
+                                if snippet.collections.contains(where: { !$0.isDeleted }) {
                                     Button { onMoveSnippetToLibrary?(snippet) } label: {
                                         Label("All snippets", systemImage: "square.grid.2x2")
                                     }
@@ -1261,10 +1261,15 @@ struct SnippetGalleryView: View {
                                     accent: theme.accent,
                                     isSelected: false
                                 ) {
-                                    SnippetTransferController.shared.exportSnippets(
+                                    let exported = SnippetTransferController.shared.exportSnippets(
                                         viewModel.selectedSnippets(from: displaySnippets),
                                         collections: viewModel.selectedCollections(from: subcollections)
                                     )
+                                    if exported {
+                                        withAnimation(DSToken.Motion.toggle) {
+                                            viewModel.clearSelectionAndExitSelectMode()
+                                        }
+                                    }
                                 }
                                 .disabled(viewModel.selectedForAction.isEmpty)
                                 .opacity(viewModel.selectedForAction.isEmpty ? 0.5 : 1.0)

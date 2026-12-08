@@ -1017,8 +1017,11 @@ private struct TourPresenter: ViewModifier {
                 }
             }
             // The window behind the tour blurs like it does behind every
-            // floating card.
-            .dsSheetBackdropBlur(presented != nil)
+            // floating card — but ContentView applies that blur per column.
+            // Blurring this root view (a NavigationSplitView) drops the top
+            // safe-area inset the toolbar gives the columns, and the whole
+            // window's content jumps up under the title bar.
+            .environment(\.isTourPresented, presented != nil)
             .overlay {
                 if let tour = presented {
                     ZStack {
@@ -1051,6 +1054,12 @@ private struct TourPresenter: ViewModifier {
             }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The welcome tour or What's New is over the window, so the window
+    /// behind it should blur as it does behind a sheet card.
+    @Entry var isTourPresented: Bool = false
 }
 
 extension View {
