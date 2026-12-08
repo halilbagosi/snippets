@@ -173,12 +173,26 @@ struct DSSheetBackdrop: View {
 private struct DSSheetCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     let cornerRadius: CGFloat
+    /// Accent laid over the material at the gallery card's hover strength,
+    /// so the card stays translucent but reads in that colour.
+    let tint: Color?
+    /// How a change of `tint` animates.
+    let tintAnimation: Animation
 
     func body(content: Content) -> some View {
         let theme = Theme.current(colorScheme)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background { shape.fill(.thinMaterial) }
+            .background {
+                shape
+                    .fill(.thinMaterial)
+                    .overlay {
+                        if let tint {
+                            shape.fill(tint.opacity(colorScheme == .dark ? 0.13 : 0.09))
+                        }
+                    }
+                    .animation(tintAnimation, value: tint)
+            }
             .clipShape(shape)
             .overlay {
                 shape
@@ -325,8 +339,14 @@ extension View {
 
     /// Card chrome for a floating sheet: thin material, rim and shadow in the
     /// detail card's concentric radius, or in `cornerRadius` for a card whose
-    /// corners change (the detail card with its preview expanded).
-    func dsSheetCard(cornerRadius: CGFloat = DSSheet.cornerRadius) -> some View {
-        modifier(DSSheetCardModifier(cornerRadius: cornerRadius))
+    /// corners change (the detail card with its preview expanded). `tint`
+    /// colours the material the way a gallery card's hover does, and changes
+    /// to it animate with `tintAnimation`.
+    func dsSheetCard(
+        cornerRadius: CGFloat = DSSheet.cornerRadius,
+        tint: Color? = nil,
+        tintAnimation: Animation = DSToken.Motion.hover
+    ) -> some View {
+        modifier(DSSheetCardModifier(cornerRadius: cornerRadius, tint: tint, tintAnimation: tintAnimation))
     }
 }
