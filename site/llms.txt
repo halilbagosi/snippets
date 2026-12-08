@@ -18,6 +18,11 @@
 ## Pages
 
 - [Home](https://snippets.halilbagosi.com/): what Snippets does, with screenshots
+- [Guides](https://snippets.halilbagosi.com/guides/)
+- [Share code snippets with Claude Code, Codex and Cursor over MCP](https://snippets.halilbagosi.com/guides/mcp-code-snippets/): setup commands for each agent, the MCP tools, permissions
+- [Preview GLSL and Metal shaders live on Mac](https://snippets.halilbagosi.com/guides/glsl-metal-shader-preview/): Shadertoy-style GLSL, fragment-only Metal, uniforms as sliders
+- [Preview SwiftUI code without an Xcode project](https://snippets.halilbagosi.com/guides/swiftui-preview-without-xcode-project/): #Preview blocks, views, button styles, console programs
+- [Live-preview React, HTML and CSS snippets](https://snippets.halilbagosi.com/guides/react-component-preview/): prop defaults as controls, Tailwind, npm packages via esm.sh
 - [Support and FAQ](https://snippets.halilbagosi.com/support/): requirements, previews, Swift, AI agents, backups
 - [Privacy policy](https://snippets.halilbagosi.com/privacy/)
 - [License agreement](https://snippets.halilbagosi.com/license/)

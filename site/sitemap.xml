@@ -2,7 +2,27 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://snippets.halilbagosi.com/</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-08</lastmod>
+  </url>
+  <url>
+    <loc>https://snippets.halilbagosi.com/guides/</loc>
+    <lastmod>2026-12-08</lastmod>
+  </url>
+  <url>
+    <loc>https://snippets.halilbagosi.com/guides/mcp-code-snippets/</loc>
+    <lastmod>2026-12-08</lastmod>
+  </url>
+  <url>
+    <loc>https://snippets.halilbagosi.com/guides/glsl-metal-shader-preview/</loc>
+    <lastmod>2026-12-08</lastmod>
+  </url>
+  <url>
+    <loc>https://snippets.halilbagosi.com/guides/swiftui-preview-without-xcode-project/</loc>
+    <lastmod>2026-12-08</lastmod>
+  </url>
+  <url>
+    <loc>https://snippets.halilbagosi.com/guides/react-component-preview/</loc>
+    <lastmod>2026-12-08</lastmod>
   </url>
   <url>
     <loc>https://snippets.halilbagosi.com/support/</loc>

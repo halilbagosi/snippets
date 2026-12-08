@@ -16,8 +16,14 @@ page shares one nav and one set of head tags, and the version between
 feed installed copies update from. release.sh runs this after adding a
 release to the feed.
 
+Guides (site/guides/<slug>/index.html) come from site/pages/guides/<slug>.html,
+listed in GUIDES below; the script adds each one's related-guides and download
+footer, writes the site/guides/ index, and lists them on the home page between
+<!-- guides --> markers.
+
 For search engines it also writes sitemap.xml, robots.txt and 404.html, and
-structured data (JSON-LD): the app on the home page, the FAQ on support.
+structured data (JSON-LD): the app on the home page, the FAQ on support, an
+article and breadcrumbs on every guide.
 
 It also writes redirect pages at the old /snippets/ paths, where the site
 lived before it moved to the root of snippets.halilbagosi.com; older builds
@@ -91,6 +97,7 @@ SHELL = """<!doctype html>
     <div class="wrap">
       <span>© 2026 Halil Bagosi</span>
       <nav aria-label="Footer">
+        <a href="{base}guides/">guides</a>
         <a href="{base}support/">support</a>
         <a href="{base}privacy/">privacy</a>
         <a href="{base}license/">license</a>
@@ -113,12 +120,45 @@ PAGES = {
                 "commercial use."),
 }
 
+# Guides, in the order the index and the home page list them:
+# slug -> (title, description, short name for cards, date first published).
+GUIDES = {
+    "mcp-code-snippets": (
+        "Share Code Snippets with Claude Code, Codex and Cursor (MCP)",
+        "Connect your code snippet library to Claude Code, Codex, Copilot, Cursor or Gemini CLI "
+        "over MCP, so agents can find, use and save your snippets.",
+        "Your snippets in every AI agent",
+        "2026-12-08"),
+    "glsl-metal-shader-preview": (
+        "Preview GLSL and Metal Shaders Live on Mac",
+        "Write a fragment shader, see it run instantly. Snippets previews Shadertoy-style GLSL "
+        "and Metal shaders on your Mac, with sliders for your uniforms.",
+        "Live GLSL and Metal shader previews",
+        "2026-12-08"),
+    "swiftui-preview-without-xcode-project": (
+        "Preview SwiftUI Code Without an Xcode Project",
+        "Run a SwiftUI view, button style or Swift script from a snippet, with no Xcode project: "
+        "#Preview blocks render as in Xcode, compiled by the Xcode you have.",
+        "SwiftUI previews without a project",
+        "2026-12-08"),
+    "react-component-preview": (
+        "Live-Preview React, HTML and CSS Snippets on Mac",
+        "Keep React components and HTML/CSS snippets in a library that renders them live, with "
+        "Tailwind built in and a slider for every prop default.",
+        "Live React and HTML previews",
+        "2026-12-08"),
+}
+GUIDES_INDEX = ("Guides · Snippets, the Code Snippet Manager for Mac",
+                "How to get more out of Snippets: share snippets with AI agents over MCP, and "
+                "live-preview shaders, SwiftUI views and React components.")
+
 NOT_FOUND = ("Page not found · Snippets", "This page doesn't exist.", """<p class="eyebrow reveal">// 404</p>
 <h1 class="headline reveal">Nothing here.</h1>
 <p class="lede reveal">This page doesn’t exist, or it has moved. Try the
 <a href="/">Snippets home page</a>, or one of these:</p>
 <ul class="reveal">
   <li><a href="/#features">What Snippets does</a></li>
+  <li><a href="/guides/">Guides</a></li>
   <li><a href="/support/">Support and common questions</a></li>
   <li><a href="/privacy/">Privacy policy</a></li>
   <li><a href="/license/">License agreement</a></li>
@@ -136,7 +176,7 @@ def jsonld(data) -> str:
             + "\n  </script>")
 
 
-def seo(path, title, description, *, data=None, index=True):
+def seo(path, title, description, *, data=None, index=True, kind="website"):
     """<title>, description, canonical, Open Graph, Twitter card and JSON-LD.
     `path` is the page's path from the site root, such as "support/"."""
     url = f"{SITE_URL}/{path}"
@@ -150,7 +190,7 @@ def seo(path, title, description, *, data=None, index=True):
         return "\n".join(tags)
     tags += [
         f'  <link rel="canonical" href="{url}">',
-        '  <meta property="og:type" content="website">',
+        f'  <meta property="og:type" content="{kind}">',
         '  <meta property="og:site_name" content="Snippets">',
         '  <meta property="og:locale" content="en_US">',
         f'  <meta property="og:url" content="{url}">',
@@ -182,7 +222,7 @@ def header(base, current):
     mark = ' aria-current="page"'
     links = f'      <a href="{base}#features">features</a>\n' + "\n".join(
         f'      <a href="{base}{p}/"{mark if p == current else ""}>{p}</a>'
-        for p in ("support", "privacy", "license")
+        for p in ("guides", "support", "privacy", "license")
     )
     return f"""  <header class="nav glass">
     <a class="brand" href="{base or './'}"><img class="theme-light" src="{base}icon-light-64.png" width="28" height="28" alt=""><img class="theme-dark" src="{base}icon-dark-64.png" width="28" height="28" alt="">snippets</a>
@@ -261,6 +301,94 @@ def home_data(version: str):
     ]}
 
 
+def human_date(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d.strftime('%B %Y')}"
+
+
+def guide_cards(base: str, slugs, *, reveal=True) -> str:
+    """Linked cards for `slugs`; `base` is the path back to the site root."""
+    cls = "guide-card glass reveal" if reveal else "guide-card glass"
+    return '<div class="guide-cards">\n' + "\n".join(
+        f'  <a class="{cls}" href="{base}guides/{s}/">\n'
+        f'    <h3>{html.escape(GUIDES[s][2])}</h3>\n'
+        f'    <p>{html.escape(GUIDES[s][1])}</p>\n'
+        f'  </a>' for s in slugs) + "\n</div>"
+
+
+def breadcrumbs(*trail) -> dict:
+    """BreadcrumbList from (name, path) pairs, home first."""
+    return {"@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": i, "name": name, "item": f"{SITE_URL}/{path}"}
+        for i, (name, path) in enumerate(trail, 1)]}
+
+
+def guide_page(slug: str) -> tuple[str, dict]:
+    """A guide's body (fragment plus generated header and footer) and its JSON-LD."""
+    title, description, short, published = GUIDES[slug]
+    source = SITE / "pages" / "guides" / f"{slug}.html"
+    modified = max(published, last_changed(source))
+    body = (f'<p class="eyebrow reveal"><a href="../">// guides</a></p>\n'
+            + source.read_text().rstrip() + "\n\n"
+            f"""<div class="card glass guide-cta reveal">
+  <h2>Try it in Snippets</h2>
+  <p>Snippets is a free code snippet manager for Mac, with live previews and an MCP server for
+  your AI agents. No account, no tracking.</p>
+  <a class="btn btn-primary" href="{DOWNLOAD}" data-goatcounter-click="download-dmg" data-goatcounter-title="Snippets.dmg">Download for Mac</a>
+  <span class="muted">free · macOS 26 or later</span>
+</div>
+
+<p class="meta reveal">Updated {human_date(modified)}</p>
+
+<h2 class="reveal">More guides</h2>
+""" + guide_cards("../../", [s for s in GUIDES if s != slug]))
+    url = f"{SITE_URL}/guides/{slug}/"
+    data = {"@context": "https://schema.org", "@graph": [
+        {"@type": "TechArticle", "headline": title, "description": description,
+         "url": url, "mainEntityOfPage": url, "inLanguage": "en",
+         "datePublished": published, "dateModified": modified,
+         "image": f"{SITE_URL}/{SOCIAL_IMAGE[0]}",
+         "author": AUTHOR, "publisher": {"@id": AUTHOR["@id"]},
+         "about": {"@type": "SoftwareApplication", "name": "Snippets", "url": f"{SITE_URL}/",
+                   "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS"}},
+        breadcrumbs(("Snippets", ""), ("Guides", "guides/"), (title, f"guides/{slug}/")),
+    ]}
+    if "<details>" in body:
+        faq = faq_data(body)
+        del faq["@context"]
+        data["@graph"].append(faq)
+    return body, data
+
+
+def guides_index() -> tuple[str, dict]:
+    body = ("""<p class="eyebrow reveal">// guides</p>
+<h1 class="headline reveal">Guides</h1>
+<p class="lede reveal">How to get more out of Snippets, the free code snippet manager for Mac:
+hand your library to AI agents, and watch shaders, SwiftUI views and React components run
+right next to their source.</p>
+
+""" + guide_cards("../", GUIDES))
+    data = {"@context": "https://schema.org", "@graph": [
+        {"@type": "CollectionPage", "name": "Snippets guides", "url": f"{SITE_URL}/guides/",
+         "description": GUIDES_INDEX[1], "inLanguage": "en",
+         "hasPart": [{"@type": "TechArticle", "headline": g[0], "url": f"{SITE_URL}/guides/{s}/"}
+                     for s, g in GUIDES.items()]},
+        breadcrumbs(("Snippets", ""), ("Guides", "guides/")),
+    ]}
+    return body, data
+
+
+def home_guides() -> str:
+    """The home page's guides section, between <!-- guides --> markers."""
+    return f"""    <section id="guides" class="guides wrap" aria-labelledby="guides-title">
+      <p class="section-label reveal">// guides</p>
+      <h2 id="guides-title" class="headline reveal">Learn the ropes.</h2>
+{indent(guide_cards("", GUIDES), "      ")}
+      <p class="reveal"><a href="guides/">All guides</a></p>
+    </section>
+"""
+
+
 def latest_version() -> str:
     """The shortVersionString of the highest sparkle:version in the appcast."""
     sp = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
@@ -282,7 +410,17 @@ def last_changed(*paths: Path) -> str:
 
 
 def indent(text: str, by: str) -> str:
-    return "\n".join(by + line if line.strip() else line for line in text.splitlines())
+    """Indents every line by `by`, except inside <pre> blocks, where
+    whitespace is content."""
+    out, in_pre = [], False
+    for line in text.splitlines():
+        out.append(by + line if line.strip() and not in_pre else line)
+        opened, closed = line.rfind("<pre"), line.rfind("</pre>")
+        if opened > closed:
+            in_pre = True
+        elif closed != -1:
+            in_pre = False
+    return "\n".join(out)
 
 
 def fill(text: str, name: str, block: str) -> str:
@@ -310,19 +448,34 @@ title, description, body = NOT_FOUND
                                             header=header("/", None), body=indent(body, "      ")))
 print("wrote site/404.html")
 
+for slug, (title, description, _, _) in GUIDES.items():
+    body, data = guide_page(slug)
+    out = SITE / "guides" / slug / "index.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(SHELL.format(seo=seo(f"guides/{slug}/", title, description, data=data, kind="article"),
+                                base="../../", favicons=favicons("../../"),
+                                header=header("../../", "guides"), body=indent(body, "      ")))
+    print(f"wrote {out.relative_to(ROOT)}")
+body, data = guides_index()
+(SITE / "guides" / "index.html").write_text(
+    SHELL.format(seo=seo("guides/", *GUIDES_INDEX, data=data), base="../", favicons=favicons("../"),
+                 header=header("../", "guides"), body=indent(body, "      ")))
+print("wrote site/guides/index.html")
+
 # The hand-written home page gets the same head tags, header and favicons, between markers.
 home = SITE / "index.html"
 version = latest_version()
 text = home.read_text()
 for name, block in (("seo", seo("", HOME_TITLE, HOME_DESCRIPTION, data=home_data(version)) + "\n"),
                     ("favicons", favicons("") + "\n"),
-                    ("header", header("", None))):
+                    ("header", header("", None)),
+                    ("guides", home_guides())):
     text = fill(text, name, block)
 text, found = re.subn(r"(<!-- version -->).*?(<!-- /version -->)", rf"\g<1>{version}\g<2>", text)
 if not found:
     raise SystemExit(f"error: {home.relative_to(ROOT)} has no <!-- version --> marker")
 home.write_text(text)
-print(f"wrote {home.relative_to(ROOT)} (head, header, favicons, version {version})")
+print(f"wrote {home.relative_to(ROOT)} (head, header, favicons, guides, version {version})")
 
 # The site used to live under /snippets/ (halilbagosi.github.io/snippets/...,
 # which GitHub now redirects to this domain). Older app builds link to those
@@ -351,6 +504,8 @@ print("wrote redirects under site/snippets/")
 # Every indexable page, with the date its content last changed.
 sources = {
     "": [SITE / "index.html", SITE / "appcast.xml"],
+    "guides/": [SITE / "build.py"],
+    **{f"guides/{s}/": [SITE / "pages" / "guides" / f"{s}.html"] for s in GUIDES},
     "support/": [SITE / "pages/support.html"],
     "privacy/": [SITE / "pages/privacy.html"],
     "license/": [EULA],
@@ -371,7 +526,9 @@ print("wrote site/sitemap.xml and site/robots.txt")
 # visitor can get a new page with an old stylesheet. A new hash is a new URL.
 assets = {name: hashlib.sha256((SITE / name).read_bytes()).hexdigest()[:10]
           for name in ("style.css", "home.css", "site.js")}
-pages = [SITE / "index.html", SITE / "404.html"] + [SITE / p / "index.html" for p in PAGES]
+pages = ([SITE / "index.html", SITE / "404.html", SITE / "guides" / "index.html"]
+         + [SITE / p / "index.html" for p in PAGES]
+         + [SITE / "guides" / s / "index.html" for s in GUIDES])
 for page in pages:
     text = page.read_text()
     for name, digest in assets.items():
