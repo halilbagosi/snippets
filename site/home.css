@@ -70,6 +70,7 @@
    rounded corners and shadow. Scale it so the window itself spans the
    column (it is 91.6% of the capture's width) and pull the transparent
    margin back in. */
+.hero-window picture { display: block; }
 .hero-window img {
   width: 109.17%;
   max-width: none;

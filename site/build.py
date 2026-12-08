@@ -8,12 +8,16 @@ site/<page>/index.html from one shared shell.
 
 It also fingerprints style.css, home.css and site.js in every page's links.
 
-The landing page (site/index.html) is written by hand, except for
-its header and favicons, which this script fills in between <!-- header -->
-and <!-- favicons --> markers so every page shares one nav, and the version
-between <!-- version --> markers: the newest release in site/appcast.xml, the
-same feed installed copies update from. release.sh runs this after adding a
+The landing page (site/index.html) is written by hand, except for its
+search/social metadata, favicons and header, which this script fills in
+between <!-- seo -->, <!-- favicons --> and <!-- header --> markers so every
+page shares one nav and one set of head tags, and the version between
+<!-- version --> markers: the newest release in site/appcast.xml, the same
+feed installed copies update from. release.sh runs this after adding a
 release to the feed.
+
+For search engines it also writes sitemap.xml, robots.txt and 404.html, and
+structured data (JSON-LD): the app on the home page, the FAQ on support.
 
 It also writes redirect pages at the old /snippets/ paths, where the site
 lived before it moved to the root of snippets.halilbagosi.com; older builds
@@ -25,13 +29,19 @@ changing a page fragment, the shell below, or EULA.txt:
 
 import hashlib
 import html
+import json
 import re
+import subprocess
 import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 EULA = ROOT / "Sources/Snippets/Resources/EULA.txt"
+
+# Every canonical URL, og:url and sitemap entry is built from this.
+SITE_URL = "https://snippets.halilbagosi.com"
 
 # Where "Support Snippets" sends people.
 SPONSOR = "https://github.com/sponsors/halilbagosi"
@@ -39,19 +49,29 @@ SPONSOR = "https://github.com/sponsors/halilbagosi"
 # The DMG the latest (non-pre-) release in the Pages repo carries.
 DOWNLOAD = "https://github.com/halilbagosi/snippetsPage/releases/latest/download/Snippets.dmg"
 
+AUTHOR = {"@type": "Person", "@id": f"{SITE_URL}/#author", "name": "Halil Bagosi",
+          "url": "https://halilbagosi.com", "sameAs": ["https://github.com/halilbagosi"]}
+
+# What the home page says to search engines and link previews. Keep the title
+# under ~60 characters and the description under ~160, or results cut them.
+HOME_TITLE = "Snippets — Free Code Snippet Manager for Mac"
+HOME_DESCRIPTION = ("A free code snippet manager for Mac. Save, search and live-preview the code "
+                    "you reuse, and share it with Claude Code, Cursor and other AI agents over MCP.")
+SOCIAL_IMAGE = ("media/social-card.png", 1200, 630,
+                "Snippets, the free code snippet manager for Mac, showing its gallery of snippets.")
+
 SHELL = """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>{title}</title>
-  <meta name="description" content="{description}">
+{seo}
   <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
 {favicons}
-  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="{base}style.css">
   <script>try{{var n=navigator;if(/iPhone|iPad|iPod|Android/i.test(n.userAgent))document.documentElement.dataset.device="mobile"}}catch(e){{}}</script>
-  <script src="../site.js" defer></script>
+  <script src="{base}site.js" defer></script>
   <script data-goatcounter="https://snippetsapp.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
@@ -71,9 +91,9 @@ SHELL = """<!doctype html>
     <div class="wrap">
       <span>© 2026 Halil Bagosi</span>
       <nav aria-label="Footer">
-        <a href="../support/">support</a>
-        <a href="../privacy/">privacy</a>
-        <a href="../license/">license</a>
+        <a href="{base}support/">support</a>
+        <a href="{base}privacy/">privacy</a>
+        <a href="{base}license/">license</a>
       </nav>
     </div>
   </footer>
@@ -82,18 +102,79 @@ SHELL = """<!doctype html>
 """
 
 PAGES = {
-    "support": ("Snippets Support",
-                "Get help with Snippets for macOS: answers to common questions and how to contact support."),
-    "privacy": ("Privacy Policy · Snippets",
-                "Snippets collects no personal data. Your library stays on your Mac unless you connect an AI agent."),
-    "license": ("License Agreement · Snippets",
-                "The end user licence agreement for Snippets for macOS: free for personal and commercial use."),
+    "support": ("Snippets Support: Help and FAQ for the Mac App",
+                "Get help with Snippets, the free code snippet manager for Mac: answers to common "
+                "questions about previews, Swift, AI agents and MCP, and how to contact support."),
+    "privacy": ("Privacy Policy · Snippets for Mac",
+                "Snippets collects no personal data. Your code snippet library stays on your Mac "
+                "unless you connect an AI agent."),
+    "license": ("License Agreement · Snippets for Mac",
+                "The end user licence agreement for Snippets for macOS: free for personal and "
+                "commercial use."),
 }
+
+NOT_FOUND = ("Page not found · Snippets", "This page doesn't exist.", """<p class="eyebrow reveal">// 404</p>
+<h1 class="headline reveal">Nothing here.</h1>
+<p class="lede reveal">This page doesn’t exist, or it has moved. Try the
+<a href="/">Snippets home page</a>, or one of these:</p>
+<ul class="reveal">
+  <li><a href="/#features">What Snippets does</a></li>
+  <li><a href="/support/">Support and common questions</a></li>
+  <li><a href="/privacy/">Privacy policy</a></li>
+  <li><a href="/license/">License agreement</a></li>
+</ul>""")
+
+
+def attr(text: str) -> str:
+    return html.escape(text, quote=True)
+
+
+def jsonld(data) -> str:
+    # "</" can't appear inside a <script>, so escape the slash.
+    return ('  <script type="application/ld+json">\n'
+            + indent(json.dumps(data, ensure_ascii=False, indent=2).replace("</", "<\\/"), "  ")
+            + "\n  </script>")
+
+
+def seo(path, title, description, *, data=None, index=True):
+    """<title>, description, canonical, Open Graph, Twitter card and JSON-LD.
+    `path` is the page's path from the site root, such as "support/"."""
+    url = f"{SITE_URL}/{path}"
+    image, width, height, alt = SOCIAL_IMAGE
+    tags = [
+        f"  <title>{html.escape(title)}</title>",
+        f'  <meta name="description" content="{attr(description)}">',
+    ]
+    if not index:
+        tags.append('  <meta name="robots" content="noindex">')
+        return "\n".join(tags)
+    tags += [
+        f'  <link rel="canonical" href="{url}">',
+        '  <meta property="og:type" content="website">',
+        '  <meta property="og:site_name" content="Snippets">',
+        '  <meta property="og:locale" content="en_US">',
+        f'  <meta property="og:url" content="{url}">',
+        f'  <meta property="og:title" content="{attr(title)}">',
+        f'  <meta property="og:description" content="{attr(description)}">',
+        f'  <meta property="og:image" content="{SITE_URL}/{image}">',
+        f'  <meta property="og:image:width" content="{width}">',
+        f'  <meta property="og:image:height" content="{height}">',
+        f'  <meta property="og:image:alt" content="{attr(alt)}">',
+        '  <meta name="twitter:card" content="summary_large_image">',
+    ]
+    if data:
+        tags.append(jsonld(data))
+    return "\n".join(tags)
 
 
 def favicons(base: str) -> str:
-    return (f'  <link rel="icon" href="{base}icon-light.png" media="(prefers-color-scheme: light)">\n'
-            f'  <link rel="icon" href="{base}icon-dark.png" media="(prefers-color-scheme: dark)">')
+    # The un-themed 192px icon is for search results (Google wants a multiple
+    # of 48px); browsers use the later, theme-matched ones.
+    return (f'  <link rel="icon" href="{base}favicon.ico" sizes="48x48">\n'
+            f'  <link rel="icon" href="{base}icon-192.png" type="image/png" sizes="192x192">\n'
+            f'  <link rel="icon" href="{base}icon-light.png" media="(prefers-color-scheme: light)">\n'
+            f'  <link rel="icon" href="{base}icon-dark.png" media="(prefers-color-scheme: dark)">\n'
+            f'  <link rel="apple-touch-icon" href="{base}apple-touch-icon.png">')
 
 
 def header(base, current):
@@ -104,7 +185,7 @@ def header(base, current):
         for p in ("support", "privacy", "license")
     )
     return f"""  <header class="nav glass">
-    <a class="brand" href="{base or './'}"><img class="theme-light" src="{base}icon-light.png" alt=""><img class="theme-dark" src="{base}icon-dark.png" alt="">snippets</a>
+    <a class="brand" href="{base or './'}"><img class="theme-light" src="{base}icon-light-64.png" width="28" height="28" alt=""><img class="theme-dark" src="{base}icon-dark-64.png" width="28" height="28" alt="">snippets</a>
     <nav class="nav-links" aria-label="Site">
 {links}
     </nav>
@@ -131,6 +212,55 @@ accept by installing it. The same text is in the app under Help ▸ License Agre
 lists them under Help ▸ Third-Party Notices.</p>"""
 
 
+def plain(fragment: str) -> str:
+    """The text of an HTML fragment, tags dropped and whitespace collapsed."""
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
+    return re.sub(r" ([,.;:!?])(?=\s|$)", r"\1", text)
+
+
+def faq_data(body: str):
+    """FAQPage structured data from the support page's <details> questions."""
+    pairs = re.findall(r"<details>\s*<summary>(.*?)</summary>(.*?)</details>", body, re.S)
+    if not pairs:
+        raise SystemExit("error: site/pages/support.html has no <details> questions")
+    return {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": plain(q),
+         "acceptedAnswer": {"@type": "Answer", "text": plain(a)}} for q, a in pairs]}
+
+
+def home_data(version: str):
+    """The app, the site and its author, for the home page."""
+    return {"@context": "https://schema.org", "@graph": [
+        {"@type": "WebSite", "@id": f"{SITE_URL}/#website", "url": f"{SITE_URL}/",
+         "name": "Snippets", "alternateName": "Snippets for Mac", "inLanguage": "en",
+         "publisher": {"@id": AUTHOR["@id"]}},
+        AUTHOR,
+        {"@type": "SoftwareApplication", "@id": f"{SITE_URL}/#app", "name": "Snippets",
+         "alternateName": "Snippets for Mac", "url": f"{SITE_URL}/",
+         "description": HOME_DESCRIPTION,
+         "applicationCategory": "DeveloperApplication",
+         "applicationSubCategory": "Code snippet manager",
+         "operatingSystem": "macOS 26 or later",
+         "softwareVersion": version,
+         "softwareRequirements": "macOS 26 or later. Swift previews need Xcode.",
+         "downloadUrl": DOWNLOAD, "installUrl": DOWNLOAD,
+         "isAccessibleForFree": True,
+         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+         "image": f"{SITE_URL}/icon-light.png",
+         "screenshot": [f"{SITE_URL}/media/gallery-light.webp", f"{SITE_URL}/media/gallery-dark.webp"],
+         "featureList": [
+             "Save, organize and search reusable code snippets",
+             "Live previews for HTML, CSS, JavaScript, TypeScript, React, GLSL, Metal and Swift",
+             "MCP server for Claude Code, Codex, Copilot, Cursor and other AI agents",
+             "Efficiency ratings with Claude Code or Gemini CLI",
+             "Menu bar quick copy and clipboard capture",
+             "Shortcuts and Siri actions",
+             "Import and export as a single .snippets file",
+         ],
+         "author": {"@id": AUTHOR["@id"]}, "publisher": {"@id": AUTHOR["@id"]}},
+    ]}
+
+
 def latest_version() -> str:
     """The shortVersionString of the highest sparkle:version in the appcast."""
     sp = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
@@ -141,41 +271,70 @@ def latest_version() -> str:
     return max(releases)[1].strip()
 
 
+def last_changed(*paths: Path) -> str:
+    """The newest commit date (YYYY-MM-DD) touching any of `paths`, else today."""
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%cs", "--",
+                              *map(str, paths)], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        out = ""
+    return out.strip() or date.today().isoformat()
+
+
 def indent(text: str, by: str) -> str:
     return "\n".join(by + line if line.strip() else line for line in text.splitlines())
 
 
+def fill(text: str, name: str, block: str) -> str:
+    begin, end = f"<!-- {name} -->\n", f"<!-- /{name} -->"
+    if begin not in text or end not in text:
+        raise SystemExit(f"error: site/index.html has no <!-- {name} --> marker")
+    i, j = text.index(begin) + len(begin), text.index(end)
+    return text[:i] + block + text[j:]
+
+
 for page, (title, description) in PAGES.items():
     body = license_body() if page == "license" else (SITE / "pages" / f"{page}.html").read_text().rstrip()
+    data = faq_data(body) if page == "support" else None
     out = SITE / page / "index.html"
-    out.write_text(SHELL.format(title=title, description=description, favicons=favicons("../"),
-                                  header=header("../", page), body=indent(body, "      ")))
+    out.write_text(SHELL.format(seo=seo(f"{page}/", title, description, data=data),
+                                base="../", favicons=favicons("../"),
+                                header=header("../", page), body=indent(body, "      ")))
     print(f"wrote {out.relative_to(ROOT)}")
 
-# The hand-written home page gets the same header and favicons, between markers.
+# GitHub Pages serves 404.html for any missing path, at any depth, so its
+# links are root-relative.
+title, description, body = NOT_FOUND
+(SITE / "404.html").write_text(SHELL.format(seo=seo("404.html", title, description, index=False),
+                                            base="/", favicons=favicons("/"),
+                                            header=header("/", None), body=indent(body, "      ")))
+print("wrote site/404.html")
+
+# The hand-written home page gets the same head tags, header and favicons, between markers.
 home = SITE / "index.html"
-text = home.read_text()
-for name, block in (("favicons", favicons("") + "\n"), ("header", header("", None))):
-    begin, end = f"<!-- {name} -->\n", f"<!-- /{name} -->"
-    i, j = text.index(begin) + len(begin), text.index(end)
-    text = text[:i] + block + text[j:]
 version = latest_version()
+text = home.read_text()
+for name, block in (("seo", seo("", HOME_TITLE, HOME_DESCRIPTION, data=home_data(version)) + "\n"),
+                    ("favicons", favicons("") + "\n"),
+                    ("header", header("", None))):
+    text = fill(text, name, block)
 text, found = re.subn(r"(<!-- version -->).*?(<!-- /version -->)", rf"\g<1>{version}\g<2>", text)
 if not found:
     raise SystemExit(f"error: {home.relative_to(ROOT)} has no <!-- version --> marker")
 home.write_text(text)
-print(f"wrote {home.relative_to(ROOT)} (header, favicons, version {version})")
+print(f"wrote {home.relative_to(ROOT)} (head, header, favicons, version {version})")
 
 # The site used to live under /snippets/ (halilbagosi.github.io/snippets/...,
 # which GitHub now redirects to this domain). Older app builds link to those
-# paths, so each one forwards to its new home.
+# paths, so each one forwards to its new home, and asks not to be indexed.
 REDIRECT = """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Snippets</title>
+  <meta name="robots" content="noindex">
   <meta http-equiv="refresh" content="0; url={to}">
-  <link rel="canonical" href="{to}">
+  <link rel="canonical" href="{url}">
   <script>location.replace("{to}" + location.hash)</script>
 </head>
 <body>
@@ -186,15 +345,33 @@ REDIRECT = """<!doctype html>
 for old, new in (("", "/"), ("support/", "/support/"), ("privacy/", "/privacy/"), ("license/", "/license/")):
     out = SITE / "snippets" / old / "index.html"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(REDIRECT.format(to=new))
+    out.write_text(REDIRECT.format(to=new, url=SITE_URL + new))
 print("wrote redirects under site/snippets/")
+
+# Every indexable page, with the date its content last changed.
+sources = {
+    "": [SITE / "index.html", SITE / "appcast.xml"],
+    "support/": [SITE / "pages/support.html"],
+    "privacy/": [SITE / "pages/privacy.html"],
+    "license/": [EULA],
+}
+urls = "\n".join(
+    f"  <url>\n    <loc>{SITE_URL}/{path}</loc>\n    <lastmod>{last_changed(*paths)}</lastmod>\n  </url>"
+    for path, paths in sources.items())
+(SITE / "sitemap.xml").write_text(
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "\n</urlset>\n")
+(SITE / "robots.txt").write_text(
+    "User-agent: *\nAllow: /\n\n"
+    f"Sitemap: {SITE_URL}/sitemap.xml\n")
+print("wrote site/sitemap.xml and site/robots.txt")
 
 # Fingerprint the stylesheets and script in every page (style.css?v=<hash>).
 # GitHub Pages tells browsers to keep them for 10 minutes, so without this a
 # visitor can get a new page with an old stylesheet. A new hash is a new URL.
 assets = {name: hashlib.sha256((SITE / name).read_bytes()).hexdigest()[:10]
           for name in ("style.css", "home.css", "site.js")}
-pages = [SITE / "index.html"] + [SITE / p / "index.html" for p in PAGES]
+pages = [SITE / "index.html", SITE / "404.html"] + [SITE / p / "index.html" for p in PAGES]
 for page in pages:
     text = page.read_text()
     for name, digest in assets.items():
