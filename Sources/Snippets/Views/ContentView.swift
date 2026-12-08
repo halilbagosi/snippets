@@ -11,6 +11,7 @@ struct ContentView: View {
     @Environment(AppearanceSettings.self) private var appearanceSettings
     @Environment(AppIntentNavigator.self) private var navigator
     @Environment(PreviewTrust.self) private var previewTrust
+    @Environment(\.isTourPresented) private var isTourPresented
 
     @Query(filter: #Predicate<Snippet> { $0.deletedAt == nil }, sort: [SortDescriptor(\Snippet.updatedAt, order: .reverse)])
     private var snippets: [Snippet]
@@ -589,10 +590,11 @@ struct ContentView: View {
         selectedSnippet != nil && isPreviewExpanded ? Self.expandedGalleryBlur : DSSheet.backdropBlurRadius
     }
 
-    /// A sheet card is up — new or edit snippet, collection editor — so the
-    /// window behind it is blurred like it is behind the detail card.
+    /// A sheet card is up — new or edit snippet, collection editor, or the
+    /// welcome tour / What's New over the window — so the window behind it is
+    /// blurred like it is behind the detail card.
     private var isSheetCardPresented: Bool {
-        isPresentingNew || isPresentingCollectionEditor || editingSnippet != nil
+        isPresentingNew || isPresentingCollectionEditor || editingSnippet != nil || isTourPresented
     }
 
     /// Reduce Motion strips the upward slide; the fade alone still reads.
@@ -864,8 +866,16 @@ struct ContentView: View {
         snippets.filter(\.isFavorite).sorted(by: { $0.updatedAt > $1.updatedAt })
     }
 
+    /// Collections outside Recently Deleted. Everything that lists, picks or
+    /// targets collections uses this; only the trash, put back and purge read
+    /// the raw `collections` query. Putting a collection back clears its
+    /// `deletedAt`, so it reappears here on its own.
+    private var liveCollections: [SnippetCollection] {
+        collections.filter { !$0.isDeleted }
+    }
+
     private var favoriteCollections: [SnippetCollection] {
-        collections.filter(\.isFavorite).sorted(by: collectionSort)
+        liveCollections.filter(\.isFavorite).sorted(by: collectionSort)
     }
 
     private var trashedItemCount: Int {
@@ -986,6 +996,7 @@ struct ContentView: View {
         } detail: {
             if sidebarSelectionContext == .trash {
                 TrashView()
+                    .dsSheetBackdropBlur(isTourPresented)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         StatusBar(
                             segments: currentStatusSegments,
@@ -1025,7 +1036,7 @@ struct ContentView: View {
                             selectedSearchCollections: $selectedSearchCollections,
                             showUncategorizedOnly: uncategorizedOnlyBinding,
                             availableLanguages: availableLanguages,
-                            availableCollections: collections,
+                            availableCollections: liveCollections,
                             subcollections: gallerySubcollections,
                             onSelect: { snippet in
                                 // Only from fully closed: re-opening a card
@@ -1132,7 +1143,7 @@ struct ContentView: View {
                                     preselectedCollectionID: newSnippetPreselectedCollectionID,
                                     draftCode: newSnippetDraftCode
                                 ),
-                                availableCollections: collections,
+                                availableCollections: liveCollections,
                                 availableSnippets: snippets,
                                 onRequestDismiss: {
                                     newSnippetDraftCode = nil
@@ -1182,7 +1193,7 @@ struct ContentView: View {
                                 isSubcollection: $isSubcollectionDraft,
                                 editingCollection: $editingCollection,
                                 snippets: snippets,
-                                collections: collections,
+                                collections: liveCollections,
                                 onCancel: { cancelCollectionEditor() },
                                 onSave: { commitCollectionEditor() }
                             )
@@ -1217,9 +1228,11 @@ struct ContentView: View {
         }
         .overlay {
             detailCardLayer
+                .dsSheetBackdropBlur(isTourPresented)
         }
         .overlay {
             editSnippetLayer
+                .dsSheetBackdropBlur(isTourPresented)
         }
     }
 
@@ -1239,7 +1252,7 @@ struct ContentView: View {
                     let h = min(max(proxy.size.height * 0.88, 520), 960, max(proxy.size.height - 40, 0))
                     SnippetEditorView(
                         mode: .edit(snippet),
-                        availableCollections: collections,
+                        availableCollections: liveCollections,
                         availableSnippets: snippets,
                         onRequestDismiss: { editingSnippet = nil },
                         onSave: { _ in saveOrToast(modelContext) }
@@ -1579,7 +1592,7 @@ struct ContentView: View {
     private var modernSidebar: some View {
         ModernSidebar(
             snippets: snippets,
-            collections: collections,
+            collections: liveCollections,
             frequentlyUsedSnippets: frequentlyUsedSnippets,
             favoriteSnippets: favoriteSnippets,
             favoriteCollections: favoriteCollections,
@@ -1852,7 +1865,7 @@ struct ContentView: View {
         if let editingCollection {
             collection = editingCollection
             collection.name = trimmed
-        } else if let existing = collections.first(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame && $0.parent?.persistentModelID == collectionDraftParentID }) {
+        } else if let existing = liveCollections.first(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame && $0.parent?.persistentModelID == collectionDraftParentID }) {
             collection = existing
         } else {
             collection = SnippetCollection(name: trimmed, colorHex: colorHex, colorHexDark: finalColorHexDark, iconName: iconName)
@@ -1995,6 +2008,11 @@ struct ContentView: View {
             collection.deletedAt = .now
             collection.updatedAt = .now
             lastDeletion.append(.collection(collection.persistentModelID))
+            // Without this ⌘Z and the toast's Undo had nothing to reverse
+            // after deleting a collection on its own.
+            lastUndoKind = .deletion
+            // A hidden collection can't stay an active filter.
+            selectedSearchCollections.remove(collection.persistentModelID)
             if selectedCollectionID == collection.persistentModelID {
                 selectedCollectionID = nil
             }

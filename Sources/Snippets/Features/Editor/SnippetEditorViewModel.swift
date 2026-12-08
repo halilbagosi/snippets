@@ -245,7 +245,14 @@ final class SnippetEditorViewModel {
             for collection in selectedCollections {
                 collection.updatedAt = .now
             }
-            snippet.collections = selectedCollections
+            // The picker only offers live collections, so memberships of
+            // collections in Recently Deleted are kept as they were: putting
+            // such a collection back must bring this snippet back with it.
+            let trashedMemberships = snippet.collections.filter { collection in
+                collection.isDeleted
+                    && !selectedCollections.contains { $0.persistentModelID == collection.persistentModelID }
+            }
+            snippet.collections = selectedCollections + trashedMemberships
             snippet.dependencies = dependencies
             Self.placeConnections(
                 of: snippet,

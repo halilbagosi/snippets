@@ -69,6 +69,12 @@ struct SnippetDetailView: View {
         )
     }
 
+    /// Connections outside Recently Deleted. A trashed connection keeps its
+    /// link, so putting it back shows it here again.
+    private var liveConnections: [Snippet] {
+        snippet.effectiveConnections.filter { !$0.isDeleted }
+    }
+
     var body: some View {
         let mediaItems = orderedMediaItems
         let expanded = isPreviewExpanded.wrappedValue
@@ -113,7 +119,7 @@ struct SnippetDetailView: View {
                         if !expanded {
                             metadata
                                 .transition(.opacity)
-                            if !snippet.effectiveConnections.isEmpty {
+                            if !liveConnections.isEmpty {
                                 connectedCode
                                     .transition(.identity)
                             }
@@ -206,7 +212,7 @@ struct SnippetDetailView: View {
             HStack(spacing: 10) {
                 LanguageBadge(language: language)
                 
-                if let firstCollection = snippet.collections.min(by: { $0.name < $1.name }) {
+                if let firstCollection = snippet.collections.filter({ !$0.isDeleted }).min(by: { $0.name < $1.name }) {
                     let collectionColor = Color(hex: firstCollection.colorHex) ?? theme.accent
                     let fillOpacity = colorScheme == .dark ? 0.20 : 0.12
                     HStack(spacing: 5) {
@@ -235,13 +241,13 @@ struct SnippetDetailView: View {
                 actionBar
             }
 
-            if !snippet.effectiveConnections.isEmpty {
+            if !liveConnections.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("uses")
                         .font(Mono.font(size: 11, weight: .semibold))
                         .foregroundStyle(theme.comment)
                     FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                        ForEach(snippet.effectiveConnections) { dependency in
+                        ForEach(liveConnections) { dependency in
                             FilterTag(
                                 label: dependency.title.lowercased(),
                                 icon: "link",
@@ -493,7 +499,8 @@ struct SnippetDetailView: View {
                             label: showPreview ? "code" : "preview",
                             icon: showPreview ? "chevron.left.forwardslash.chevron.right" : "play.rectangle",
                             accent: theme.accent,
-                            isSelected: showPreview
+                            isSelected: showPreview,
+                            isCapsule: true
                         ) {
                             withAnimation(DSToken.Motion.reveal) {
                                 showPreview.toggle()
@@ -652,7 +659,7 @@ struct SnippetDetailView: View {
                 .map(\.code)
         )
         guard !usageCode.isEmpty else { return nil }
-        return snippet.effectiveConnections.first { usageCode.contains($0.code) }
+        return liveConnections.first { usageCode.contains($0.code) }
     }
 
     /// Rewrites the source so it declares `values`, then clears the live
@@ -817,11 +824,11 @@ struct SnippetDetailView: View {
     private var connectedCode: some View {
         VStack(alignment: .leading, spacing: 16) {
             SectionHeader("connected") {
-                Text("\(snippet.effectiveConnections.count)")
+                Text("\(liveConnections.count)")
                     .font(Mono.font(size: 10, weight: .semibold))
                     .foregroundStyle(theme.textFaint)
             }
-            ForEach(snippet.effectiveConnections) { dependency in
+            ForEach(liveConnections) { dependency in
                 connectedCodeWindow(dependency)
             }
         }
