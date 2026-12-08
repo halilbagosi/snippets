@@ -1,0 +1,81 @@
+<h1 class="headline reveal">Live-preview React, HTML and CSS snippets on your Mac</h1>
+<p class="lede reveal">Collect React components and HTML/CSS experiments in a library that renders them
+next to the source. Tailwind is built in, TypeScript just works, and every prop default becomes a
+control you can drag.</p>
+
+<p>Snippets is a code snippet manager for Mac. Web snippets (HTML, CSS, JavaScript, TypeScript
+and React) preview in a live web view, so the component you saved months ago is one click from
+running again, instead of buried in an old repository or a CodePen you can’t find.</p>
+
+<h2>Preview a React component</h2>
+<p>Paste a component, and switch the panel from <strong>source</strong> to
+<strong>preview</strong>. Snippets renders the default export, or a component named
+<code>App</code>:</p>
+<pre><code>export default function GlowButton({ label = "Hover me", glow = true, size = 18, color = "#7c5cff" }) {
+  return (
+    &lt;button
+      className="rounded-full px-6 py-3 font-semibold text-white"
+      style={{
+        background: color,
+        fontSize: size,
+        boxShadow: glow ? `0 0 32px ${color}` : "none",
+      }}
+    &gt;
+      {label}
+    &lt;/button&gt;
+  );
+}</code></pre>
+<p>React and React DOM are bundled with the app, so previews work offline. TypeScript and JSX are
+compiled for you.</p>
+
+<h2>Every prop default becomes a control</h2>
+<p>Snippets reads the defaults in your component’s props and shows a control for each one:</p>
+<ul>
+  <li>numbers become sliders (<code>size = 18</code>);</li>
+  <li>booleans become switches (<code>glow = true</code>);</li>
+  <li>hex colors become color wells (<code>color = "#7c5cff"</code>);</li>
+  <li>other strings become text fields (<code>label = "Hover me"</code>).</li>
+</ul>
+<p>Change a value and the preview updates as you go. Save a set of values as a named config to
+come back to it; the values you started with are kept as <strong>Default</strong>.</p>
+<p>If you keep a usage example as its own snippet, such as
+<code>&lt;GlowButton size={24} glow={false} /&gt;</code>, and connect it to the component, the
+preview mounts the component with those props. This matches how component libraries like React
+Bits publish their components: the component in one file, a usage example in another.</p>
+
+<h2>Tailwind, Bootstrap and npm packages</h2>
+<ul>
+  <li><strong>Tailwind</strong> is included in React previews, so utility classes render without
+  any setup.</li>
+  <li><strong>Bootstrap</strong>’s stylesheet and script are added to snippets that use
+  Bootstrap classes.</li>
+  <li><strong>npm packages</strong> such as framer-motion or gsap load from esm.sh. Snippets asks
+  first, for each snippet, with a banner naming the packages. It’s the only way a preview reaches
+  the internet.</li>
+</ul>
+
+<h2>HTML, CSS and JavaScript together</h2>
+<p>Snippets can be connected, so a page can be assembled from parts. Connect a CSS snippet to an
+HTML snippet and its styles apply to the preview; connected HTML is placed above the snippet’s own
+markup, and connected JavaScript runs before its code. One reset stylesheet or utility script can
+serve every snippet that needs it.</p>
+
+<h2>Common questions</h2>
+<div class="faq">
+<details>
+  <summary>Do previews run automatically?</summary>
+  <p>Not until you allow it. Previewing runs code, so by default Snippets waits for you to press
+  <strong>Run</strong>. Turn on <strong>Run Previews Automatically</strong> in
+  <strong>Settings ▸ Preferences</strong> to change that.</p>
+</details>
+<details>
+  <summary>Can I see console output?</summary>
+  <p>JavaScript and TypeScript snippets show everything they log. React previews show errors
+  under the result.</p>
+</details>
+<details>
+  <summary>Which languages get a live preview?</summary>
+  <p>HTML, CSS, JavaScript, TypeScript, React, GLSL, Metal and Swift. Snippets keeps and
+  highlights many more languages without a preview.</p>
+</details>
+</div>
