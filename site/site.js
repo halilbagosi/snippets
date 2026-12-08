@@ -58,6 +58,29 @@
   }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
   document.querySelectorAll(".reveal").forEach((el) => revealer.observe(el));
 
+  // ───────────── Language chips: press to turn one on ─────────────
+  // Like the gallery's filter chips: a press selects a chip and it stays
+  // selected until pressed again. Turning one off holds back its hover
+  // colour until the pointer leaves, so the change shows at once.
+
+  document.querySelectorAll(".langs .chip").forEach((chip) => {
+    chip.setAttribute("role", "button");
+    chip.setAttribute("tabindex", "0");
+    chip.setAttribute("aria-pressed", "false");
+    const toggle = () => {
+      const on = chip.classList.toggle("is-on");
+      chip.setAttribute("aria-pressed", String(on));
+      chip.classList.toggle("just-off", !on);
+    };
+    chip.addEventListener("click", toggle);
+    chip.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      toggle();
+    });
+    chip.addEventListener("pointerleave", () => chip.classList.remove("just-off"));
+  });
+
   // ───────────── Videos: theme-matched source, play only while visible ─────────────
 
   const videos = [...document.querySelectorAll("video[data-src]")];
@@ -234,22 +257,6 @@
       `H${r}A${r} ${r} 0 0 1 0 ${n(h - r)}V${r}A${r} ${r} 0 0 1 ${r} 0Z`;
   }
 
-  // The largest circular corner radius whose rounded rect still contains
-  // the outline `d`, found from points along its top-left corner.
-  const probe = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  function containedRadius(d, w, h) {
-    probe.setAttribute("d", d);
-    const length = probe.getTotalLength(), pts = [];
-    for (let i = 0; i <= 400; i++) {
-      const q = probe.getPointAtLength((length * i) / 400);
-      if (q.x < w / 2 && q.y < h / 2) pts.push(q);
-    }
-    const fits = (r) => pts.every((q) => q.x >= r || q.y >= r || (q.x - r) ** 2 + (q.y - r) ** 2 <= r * r + 0.01);
-    let lo = 0, hi = Math.min(w, h) / 2;
-    for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; fits(mid) ? (lo = mid) : (hi = mid); }
-    return lo;
-  }
-
   // Top-level comma split: "url(a), linear-gradient(red, blue)" → 2 layers.
   function layers(value) {
     const out = [];
@@ -265,29 +272,45 @@
 
   const PROPS = ["clipPath", "borderRadius", "borderColor", "backgroundImage", "backgroundSize", "backgroundRepeat", "backgroundOrigin", "backgroundPosition"];
 
+  // The largest circular corner radius whose rounded rect still contains
+  // the continuous outline. It depends only on the corner's shape, so it was
+  // measured once, offline, by sampling the outlines above (sampling at load
+  // cost ~20 ms per shape): for continuous corners it is 0.998–1.000 × R at
+  // every smoothing from 0 to 1, and for capsules, whose ends always reach
+  // 1.2 × R here (shape() leaves shorter ones round), 0.891 × R. A hair
+  // under both, so the circle never pokes past the outline.
+  const CONTINUOUS_INNER = 0.997, CAPSULE_INNER = 0.89;
+  function innerRadius(capsule, w, h, radius) {
+    if (capsule) return CAPSULE_INNER * (h / 2);
+    return CONTINUOUS_INNER * Math.min(radius, Math.min(w, h) / 2);
+  }
+
   function reset(el) {
     if (!touched.has(el)) return;
     for (const prop of PROPS) el.style[prop] = "";
     touched.delete(el);
   }
 
-  function shape(el) {
-    reset(el);
+  // Reads only: computed style and the size the ResizeObserver reported, so
+  // measuring a batch never forces layout. Returns the styles to write.
+  const boxes = new WeakMap();
+  function measure(el) {
     const cs = getComputedStyle(el);
     const radius = parseFloat(cs.borderTopLeftRadius);
-    const w = el.offsetWidth, h = el.offsetHeight;
-    if (cs.display === "inline" || !w || !h || !(radius >= 3)) return;
+    const [w, h] = boxes.get(el) ?? [el.offsetWidth, el.offsetHeight];
+    if (cs.display === "inline" || !w || !h || !(radius >= 3)) return null;
     const capsule = radius >= Math.min(w, h) / 2 - 0.5;
-    if (capsule && w < h * 1.2) return;   // a circle, or nearly: leave it round
+    if (capsule && w < h * 1.2) return null;   // a circle, or nearly: leave it round
     const outline = (inset) => capsule
       ? capsulePath(inset, inset, w - 2 * inset, h - 2 * inset)
       : continuousPath(inset, inset, w - 2 * inset, h - 2 * inset, Math.max(0, radius - inset));
 
     const d = outline(0);
-    const inner = containedRadius(d, w, h);
-    el.style.borderRadius = `${n(inner)}px`;
-    el.style.clipPath = `path(evenodd, "M${-BLEED} ${-BLEED}H${w + BLEED}V${h + BLEED}H${-BLEED}Z` +
-      `${roundedPath(w, h, inner)}${d}")`;
+    const inner = innerRadius(capsule, w, h, radius);
+    const out = {
+      borderRadius: `${n(inner)}px`,
+      clipPath: `path(evenodd, "M${-BLEED} ${-BLEED}H${w + BLEED}V${h + BLEED}H${-BLEED}Z${roundedPath(w, h, inner)}${d}")`,
+    };
 
     const bw = parseFloat(cs.borderTopWidth);
     const color = cs.borderTopColor;
@@ -299,29 +322,46 @@
         const given = layers(value);
         return [fallback, ...own.map((_, i) => given[i % given.length])].join(", ");
       };
-      el.style.backgroundImage = [`url("data:image/svg+xml,${encodeURIComponent(svg)}")`, ...own].join(", ");
-      el.style.backgroundSize = list(cs.backgroundSize, "100% 100%");
-      el.style.backgroundRepeat = list(cs.backgroundRepeat, "no-repeat");
-      el.style.backgroundOrigin = list(cs.backgroundOrigin, "border-box");
-      el.style.backgroundPosition = list(cs.backgroundPosition, "0% 0%");
-      el.style.borderColor = "transparent";
+      out.backgroundImage = [`url("data:image/svg+xml,${encodeURIComponent(svg)}")`, ...own].join(", ");
+      out.backgroundSize = list(cs.backgroundSize, "100% 100%");
+      out.backgroundRepeat = list(cs.backgroundRepeat, "no-repeat");
+      out.backgroundOrigin = list(cs.backgroundOrigin, "border-box");
+      out.backgroundPosition = list(cs.backgroundPosition, "0% 0%");
+      out.borderColor = "transparent";
     }
-    touched.set(el, true);
+    return out;
+  }
+
+  // All resets, then all reads, then all writes: one style pass per batch
+  // instead of one per element.
+  function shapeAll(els) {
+    els.forEach(reset);
+    const plans = els.map(measure);
+    els.forEach((el, i) => {
+      if (!plans[i]) return;
+      Object.assign(el.style, plans[i]);
+      touched.set(el, true);
+    });
   }
 
   if (window.ResizeObserver && CSS.supports("clip-path", 'path(evenodd, "M0 0H1V1Z")')) {
     const shaped = [];
-    const sizes = new ResizeObserver((entries) => entries.forEach((e) => shape(e.target)));
+    const sizes = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        const box = e.borderBoxSize?.[0];
+        if (box) boxes.set(e.target, [box.inlineSize, box.blockSize]);
+      }
+      shapeAll(entries.map((e) => e.target));
+    });
     for (const el of document.body.querySelectorAll("*")) {
       if (el instanceof SVGElement) continue;
       const r = getComputedStyle(el).borderTopLeftRadius;
       if (r.includes("%") || !(parseFloat(r) >= 3)) continue;
       shaped.push(el);
-      sizes.observe(el);
+      sizes.observe(el, { box: "border-box" });
     }
     // Borders are baked into the SVG in the current theme's colour.
-    const reshape = () => shaped.forEach(shape);
-    systemDark.addEventListener("change", reshape);
+    systemDark.addEventListener("change", () => shapeAll(shaped));
   }
 
 })();
