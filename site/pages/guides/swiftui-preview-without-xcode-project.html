@@ -1,0 +1,107 @@
+<h1 class="headline reveal">Preview SwiftUI code without an Xcode project</h1>
+<p class="lede reveal">Want to see a SwiftUI view, a button style or a few lines of Swift run, without creating a
+project or opening a playground? Keep them as snippets. Snippets compiles them with the Xcode you
+already have and shows the result next to the source.</p>
+
+<p>Snippets is a code snippet manager for Mac. Swift snippets get a <strong>preview</strong>
+panel: press <strong>Run</strong> and the snippet is compiled and shown as a live, interactive
+view, or as console output if it isn’t a view. There’s nothing to set up beyond having Xcode
+installed.</p>
+
+<h2>Run a SwiftUI preview</h2>
+<ol>
+  <li>Create a snippet and paste your Swift code. The language is detected for you.</li>
+  <li>Switch the panel from <strong>source</strong> to <strong>preview</strong>.</li>
+  <li>Press <strong>Run</strong>.</li>
+</ol>
+<p>The first build of a snippet takes a few seconds. Running unchanged code again is instant,
+because builds are cached. After you edit, the preview offers <strong>code changed — run
+again</strong>.</p>
+
+<h2><code>#Preview</code> blocks work as in Xcode</h2>
+<p>If the snippet has a <code>#Preview { … }</code> block, its body is what you see, just as Xcode
+would render it. That’s how to preview a view that needs arguments, and
+<code>@Previewable @State</code> works for bindings:</p>
+<pre><code>struct Badge: View {
+    var title: String
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(.blue.gradient, in: Capsule())
+            .foregroundStyle(.white)
+    }
+}
+
+#Preview {
+    Badge(title: "New")
+}</code></pre>
+<p>Only the first <code>#Preview</code> counts; its name and traits are ignored.</p>
+
+<h2>No <code>#Preview</code>? Snippets picks what to show</h2>
+<p>Without a <code>#Preview</code> block, Snippets looks for something it can display, in this
+order:</p>
+<ul>
+  <li><strong>A view</strong>: a <code>View</code>, <code>Shape</code>,
+  <code>NSViewRepresentable</code> or <code>NSViewControllerRepresentable</code> that can be
+  created with no arguments. A view named <code>Preview</code> wins, then
+  <code>ContentView</code>, then the view no other code in the snippet creates.</li>
+  <li><strong>A style or modifier</strong>: a <code>ButtonStyle</code> is shown on a sample
+  button, a <code>ToggleStyle</code> on a live toggle, a <code>ViewModifier</code> on a line of
+  text.</li>
+  <li><strong>Anything else</strong> runs as a console program and shows what it prints. Top-level
+  code works, and so does <code>@main</code>.</li>
+</ul>
+<p>So this button style previews on its own, on a real button you can press:</p>
+<pre><code>struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.tint, in: Capsule())
+            .foregroundStyle(.white)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+    }
+}</code></pre>
+<p>And this is a complete console snippet:</p>
+<pre><code>let words = ["keep", "find", "preview"]
+print(words.map(\.capitalized).joined(separator: " · "))</code></pre>
+
+<h2>Share helpers between snippets</h2>
+<p>A type defined in another snippet is found only if that snippet is one of this snippet’s
+<strong>connections</strong> (editor ▸ connections). Connected snippets compile together with this
+one, as one file, connections first. Keep a color palette or a formatter in one snippet and
+connect it wherever you need it.</p>
+
+<h2>Good to know</h2>
+<ul>
+  <li><code>import SwiftUI</code> and <code>import AppKit</code> (or <code>Foundation</code> for
+  console code) are added if you leave them out.</li>
+  <li>Previews are macOS code: UIKit and iOS-only APIs won’t compile.</li>
+  <li>Compile errors point at the line in the snippet, such as <code>snippet:12:5</code>, and
+  common mistakes come with a hint.</li>
+  <li>Snippets finds the Swift compiler through <code>xcrun</code>, so it uses whichever Xcode
+  <code>xcode-select</code> points to.</li>
+  <li>A SwiftUI view runs inside Snippets itself, so a crash in the view (force-unwrapping
+  <code>nil</code>, say) takes the app down with it. Your library is safe. Console programs run
+  separately, and one still running after 10 seconds is stopped.</li>
+  <li>Swift previews always wait for you to press <strong>Run</strong>, even if web and shader
+  previews run automatically.</li>
+</ul>
+
+<h2>Common questions</h2>
+<div class="faq">
+<details>
+  <summary>Do I need Xcode?</summary>
+  <p>Yes, for Swift previews. Snippets uses the Swift compiler from your Xcode installation. Web
+  and shader previews don’t need it.</p>
+</details>
+<details>
+  <summary>Is this a replacement for Swift Playgrounds?</summary>
+  <p>For quick experiments, often. Each snippet is its own small program or view, kept in a
+  searchable library with the rest of your code, and it renders the same way Xcode previews
+  do.</p>
+</details>
+</div>

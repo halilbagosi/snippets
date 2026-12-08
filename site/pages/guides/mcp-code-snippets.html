@@ -1,0 +1,99 @@
+<h1 class="headline reveal">Share your code snippets with Claude Code, Codex and Cursor</h1>
+<p class="lede reveal">Your AI agent writes the same debounce, the same fetch wrapper and the same
+shader boilerplate from scratch every time. Snippets is a code snippet manager for Mac with a
+built-in MCP server, so the agent can use the versions you already trust instead.</p>
+
+<p>The <a href="https://modelcontextprotocol.io">Model Context Protocol</a> (MCP) is the
+standard way to give an AI agent tools. Snippets serves your library as one: once it’s
+connected, you can say “use my debounce snippet in the search field” or “save this function as
+a snippet”, and the agent does it. It works with Claude Code, Codex, GitHub Copilot in VS Code,
+Cursor, Gemini CLI, Windsurf, Claude Desktop, Zed and any other agent that speaks MCP.</p>
+
+<h2>1. Turn on agent access</h2>
+<p>Agent access is off until you turn it on. Open <strong>Settings ▸ Agents</strong> and switch on
+<strong>Allow Agent Access</strong>. Agents can now read your library. To let them save and
+update snippets too, also switch on <strong>Allow Agents to Edit</strong>.</p>
+
+<h2>2. Add Snippets to your agent</h2>
+<p>Pick your agent under <strong>Copy Setup</strong> and Snippets copies the exact command or
+configuration. Whatever the agent, the server is the same stdio command: the Snippets binary
+with <code>--mcp-stdio</code>.</p>
+
+<h3>Claude Code</h3>
+<pre><code>claude mcp add --scope user snippets -- '/Applications/Snippets.app/Contents/MacOS/Snippets' --mcp-stdio</code></pre>
+
+<h3>Codex</h3>
+<pre><code>codex mcp add snippets -- '/Applications/Snippets.app/Contents/MacOS/Snippets' --mcp-stdio</code></pre>
+
+<h3>VS Code (GitHub Copilot)</h3>
+<pre><code>code --add-mcp '{"name":"snippets","command":"/Applications/Snippets.app/Contents/MacOS/Snippets","args":["--mcp-stdio"]}'</code></pre>
+
+<h3>Cursor, Gemini CLI and everything else</h3>
+<p>Merge this into the agent’s MCP configuration: <code>~/.cursor/mcp.json</code> for Cursor,
+<code>~/.gemini/settings.json</code> for Gemini CLI, and so on.</p>
+<pre><code>{
+  "mcpServers": {
+    "snippets": {
+      "command": "/Applications/Snippets.app/Contents/MacOS/Snippets",
+      "args": ["--mcp-stdio"]
+    }
+  }
+}</code></pre>
+<p>Snippets doesn’t need to be open. The agent starts it in the background when it first asks
+for a snippet.</p>
+
+<h2>3. Ask for your snippets</h2>
+<p>Talk to the agent normally. A few things that work:</p>
+<ul>
+  <li>“Use my debounce snippet in <code>SearchField.tsx</code>.”</li>
+  <li>“Which snippets do I have for networking?”</li>
+  <li>“Save this function as a snippet in my Utilities collection.”</li>
+  <li>“Update my Clamp snippet to handle integers.”</li>
+</ul>
+<p>When you use a snippet that depends on others (a helper it calls, a type it needs), the
+agent gets them all, in the right order, ready to paste. In Snippets these links are called
+connections.</p>
+
+<h2>What the agent can do</h2>
+<p>The server offers these MCP tools:</p>
+<ul>
+  <li><code>find_snippets</code>: search by title, description and language, optionally within one collection.</li>
+  <li><code>list_collections</code>: see how your library is organized.</li>
+  <li><code>get_snippet</code>: read one snippet in full.</li>
+  <li><code>use_snippet</code>: get code ready to paste, with its connected snippets resolved.</li>
+  <li><code>create_snippet</code> and <code>update_snippet</code>: only with
+  <strong>Allow Agents to Edit</strong> on.</li>
+</ul>
+<p>Agents that support MCP prompts also get a <strong>save_snippet</strong> prompt:
+<code>/mcp__snippets__save_snippet</code> in Claude Code, <code>/save_snippet</code> in Gemini
+CLI. It saves exactly the code you point at, verbatim, with a short title, its language and a
+one-line description.</p>
+
+<h2>Safe by default</h2>
+<ul>
+  <li>There is no delete tool. An agent can never remove a snippet.</li>
+  <li>If an agent changes a snippet’s code, its live preview asks for your approval again
+  before it runs.</li>
+  <li>The agent reaches Snippets through a local socket that only your user account can open.
+  Nothing goes over the network.</li>
+  <li>Snippets itself sends your library nowhere. The snippets an agent reads go wherever that
+  agent sends its context, usually its AI provider.</li>
+</ul>
+
+<h2>Common questions</h2>
+<div class="faq">
+<details>
+  <summary>Do I need to keep Snippets open?</summary>
+  <p>No. If it isn’t running, the agent starts it in the background. Only one copy of
+  Snippets serves agents at a time.</p>
+</details>
+<details>
+  <summary>Does it work with Claude Desktop, Windsurf or Zed?</summary>
+  <p>Yes. Add the JSON configuration above wherever that app keeps its MCP servers. Any MCP
+  client that can launch a stdio server works.</p>
+</details>
+<details>
+  <summary>Is the Snippets MCP server free?</summary>
+  <p>Yes. Snippets is free, at home and at work, and the MCP server is part of the app.</p>
+</details>
+</div>

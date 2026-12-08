@@ -54,28 +54,32 @@ final class SnippetTransferController {
         export(snippets: [], collections: [collection], suggestedName: collection.name)
     }
 
-    func exportSnippets(_ snippets: [Snippet], collections: [SnippetCollection] = []) {
+    /// Returns whether the archive was written: false when the user cancelled
+    /// the save panel or the export failed.
+    @discardableResult
+    func exportSnippets(_ snippets: [Snippet], collections: [SnippetCollection] = []) -> Bool {
         let name = switch (snippets.count, collections.count) {
         case (1, 0): snippets[0].title
         case (0, 1): collections[0].name
         default: "Snippets"
         }
-        export(snippets: snippets, collections: collections, suggestedName: name)
+        return export(snippets: snippets, collections: collections, suggestedName: name)
     }
 
-    private func export(snippets: [Snippet], collections: [SnippetCollection], suggestedName: String) {
+    @discardableResult
+    private func export(snippets: [Snippet], collections: [SnippetCollection], suggestedName: String) -> Bool {
         // Cheap check first: building the archive reads every attachment, so
         // it waits until the user has picked a destination.
         guard snippets.contains(where: { !$0.isDeleted }) || collections.contains(where: { !$0.isDeleted }) else {
             notice = Notice(message: "Nothing to export")
-            return
+            return false
         }
 
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.snippetsArchive]
         panel.nameFieldStringValue = Self.fileName(for: suggestedName)
         panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
 
         var missingAttachments = 0
         var readAttachments = 0
@@ -91,7 +95,7 @@ final class SnippetTransferController {
         missingAttachments += readAttachments - archive.snippets.reduce(0) { $0 + $1.media.count }
         guard !archive.snippets.isEmpty || !archive.collections.isEmpty else {
             notice = Notice(message: "Nothing to export")
-            return
+            return false
         }
 
         do {
@@ -101,13 +105,15 @@ final class SnippetTransferController {
             // an export the user could never bring back.
             guard data.count <= SnippetArchive.maxByteCount else {
                 report(Self.tooLargeToReimport, doing: "export")
-                return
+                return false
             }
             try data.write(to: url, options: .atomic)
             notice = Notice(message: Self.exportMessage(snippetCount: archive.snippets.count,
                                                         missingAttachments: missingAttachments))
+            return true
         } catch {
             report(error, doing: "export")
+            return false
         }
     }
 
