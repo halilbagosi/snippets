@@ -6,7 +6,7 @@ site/<page>/index.html from one shared shell.
 - license is the EULA the app bundles, so Help > License Agreement and the
   website always show the same text.
 
-It also fingerprints style.css, home.css and site.js in every page's links.
+It also inlines style.css and home.css (minified) into every page, and writes\nsite.min.js from site.js, fingerprinted in every page's script tag.
 
 The landing page (site/index.html) is written by hand, except for its
 search/social metadata, favicons and header, which this script fills in
@@ -229,8 +229,8 @@ def header(base, current):
     <nav class="nav-links" aria-label="Site">
 {links}
     </nav>
-    <a class="btn btn-glass btn-sponsor" href="{SPONSOR}" target="_blank" rel="noopener"><svg viewBox="0 -.55 16 16" fill="currentColor" aria-hidden="true"><path d="M8 14.2 6.9 13.2C3 9.7.5 7.4.5 4.6.5 2.4 2.2.7 4.4.7c1.2 0 2.5.6 3.6 1.8C9.1 1.3 10.4.7 11.6.7c2.2 0 3.9 1.7 3.9 3.9 0 2.8-2.5 5.1-6.4 8.6z"/></svg><span>Support Snippets</span></a>
-    <a class="btn btn-primary" href="{DOWNLOAD}" data-goatcounter-click="download-dmg" data-goatcounter-title="Snippets.dmg"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg><span>download</span></a>
+    <a class="btn btn-glass btn-sponsor" href="{SPONSOR}" target="_blank" rel="noopener" aria-label="Support Snippets"><svg viewBox="0 -.55 16 16" fill="currentColor" aria-hidden="true"><path d="M8 14.2 6.9 13.2C3 9.7.5 7.4.5 4.6.5 2.4 2.2.7 4.4.7c1.2 0 2.5.6 3.6 1.8C9.1 1.3 10.4.7 11.6.7c2.2 0 3.9 1.7 3.9 3.9 0 2.8-2.5 5.1-6.4 8.6z"/></svg><span>Support Snippets</span></a>
+    <a class="btn btn-primary" href="{DOWNLOAD}" aria-label="Download Snippets for Mac" data-goatcounter-click="download-dmg" data-goatcounter-title="Snippets.dmg"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg><span>download</span></a>
   </header>
 """
 
@@ -521,17 +521,39 @@ urls = "\n".join(
     f"Sitemap: {SITE_URL}/sitemap.xml\n")
 print("wrote site/sitemap.xml and site/robots.txt")
 
-# Fingerprint the stylesheets and script in every page (style.css?v=<hash>).
-# GitHub Pages tells browsers to keep them for 10 minutes, so without this a
-# visitor can get a new page with an old stylesheet. A new hash is a new URL.
-assets = {name: hashlib.sha256((SITE / name).read_bytes()).hexdigest()[:10]
-          for name in ("style.css", "home.css", "site.js")}
+# Stylesheets are inlined into every page, minified: a <link> blocks the first
+# paint for a round trip per file, and together they are ~11 KB gzipped. The
+# <style data-css="…"> tag is refreshed from the file on every run.
+def minify_css(css: str) -> str:
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"\s+", " ", css)
+    return re.sub(r"\s*([{};,])\s*", r"\1", css).replace(";}", "}").strip()
+
+
+# The script is served minified as site.min.js; site.js stays the readable
+# source. Conservative: whole-line comments, indentation and blank lines go,
+# nothing inside a line is touched.
+def minify_js(js: str) -> str:
+    lines = (line.strip() for line in js.splitlines())
+    return "\n".join(l for l in lines if l and not l.startswith("//")) + "\n"
+
+
+(SITE / "site.min.js").write_text(minify_js((SITE / "site.js").read_text()))
+styles = {name: minify_css((SITE / f"{name}.css").read_text()) for name in ("style", "home")}
+
+# Fingerprint the script in every page (site.min.js?v=<hash>). GitHub Pages
+# tells browsers to keep it for 10 minutes, so without this a visitor can get
+# a new page with an old script. A new hash is a new URL.
+digest = hashlib.sha256((SITE / "site.min.js").read_bytes()).hexdigest()[:10]
 pages = ([SITE / "index.html", SITE / "404.html", SITE / "guides" / "index.html"]
          + [SITE / p / "index.html" for p in PAGES]
          + [SITE / "guides" / s / "index.html" for s in GUIDES])
 for page in pages:
     text = page.read_text()
-    for name, digest in assets.items():
-        text = re.sub(rf'({re.escape(name)})(\?v=[0-9a-f]+)?"', rf'\1?v={digest}"', text)
+    for name, css in styles.items():
+        tag = f'<style data-css="{name}">{css}</style>'
+        text = re.sub(rf'<link rel="stylesheet" href="(?:/|(?:\.\./)*){name}\.css(?:\?v=[0-9a-f]+)?">', lambda m: tag, text)
+        text = re.sub(rf'<style data-css="{name}">.*?</style>', lambda m: tag, text, flags=re.S)
+    text = re.sub(r'site(?:\.min)?\.js(\?v=[0-9a-f]+)?"', f'site.min.js?v={digest}"', text)
     page.write_text(text)
-print("fingerprinted", ", ".join(f"{n}?v={d}" for n, d in assets.items()))
+print(f"inlined style.css, home.css; site.min.js?v={digest}")

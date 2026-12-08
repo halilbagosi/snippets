@@ -46,14 +46,6 @@ struct SnippetCard: View {
         CGPoint(x: max(cardSize.width, 1) * 0.5, y: max(cardSize.height, 1) * 0.5)
     }
 
-    private var hoverUnitPoint: UnitPoint {
-        guard cardSize.width > 0, cardSize.height > 0 else { return .center }
-        return UnitPoint(
-            x: min(max(hoverLocation.x / cardSize.width, 0), 1),
-            y: min(max(hoverLocation.y / cardSize.height, 0), 1)
-        )
-    }
-
     private var hoverVector: CGVector {
         guard cardSize.width > 0, cardSize.height > 0 else { return .zero }
         return CGVector(
@@ -240,8 +232,8 @@ struct SnippetCard: View {
         let theme = Theme.current(colorScheme)
         let languageAccent = theme.accentColor(for: language).saturation(10)
         let effectiveIsHovered = (isSelectionMode || appearanceSettings.disableHoverEffects) ? false : isHovered
-        // Reduce Motion keeps the hover glow and accent tint — those are pure
-        // opacity — but drops the parallax tilt, shift and scale.
+        // Reduce Motion keeps the hover accent tint — pure opacity — but
+        // drops the parallax tilt, shift and scale.
         let isTilting = effectiveIsHovered && !reduceMotion
         let mediaItems = snippet.mediaItems.sorted { $0.addedAt < $1.addedAt }
         VStack(alignment: .leading, spacing: 0) {
@@ -318,19 +310,6 @@ struct SnippetCard: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(theme.border, lineWidth: 1)
-                }
-                .overlay {
-                    if effectiveIsHovered {
-                        CardPreviewShaderOverlay(
-                            accent: languageAccent,
-                            isActive: true,
-                            hoverPoint: hoverUnitPoint,
-                            colorScheme: colorScheme
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .transition(.opacity)
-                        .allowsHitTesting(false)
-                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
@@ -443,20 +422,6 @@ struct SnippetCard: View {
                         .opacity(isHovered ? 1 : 0)
                         .animation(DSToken.Motion.hover, value: isHovered)
                 }
-                .overlay {
-                    if effectiveIsHovered {
-                        CardHoverShaderOverlay(
-                            accent: languageAccent,
-                            isActive: true,
-                            hoverPoint: hoverUnitPoint,
-                            hoverVector: hoverVector,
-                            colorScheme: colorScheme
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .transition(.opacity)
-                        .allowsHitTesting(false)
-                    }
-                }
         }
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -529,103 +494,6 @@ struct SnippetCard: View {
             Button("Put back") { onRestore?() }
             Button("Delete snippet", role: .destructive) { onPermanentDelete?() }
             Button("Cancel", role: .cancel) {}
-        }
-    }
-}
-
-struct CardHoverShaderOverlay: View {
-    let accent: Color
-    let isActive: Bool
-    let hoverPoint: UnitPoint
-    let hoverVector: CGVector
-    let colorScheme: ColorScheme
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isActive)) { timeline in
-            let elapsed = timeline.date.timeIntervalSinceReferenceDate
-            let x = min(max(hoverPoint.x + hoverVector.dx * 0.04, 0), 1)
-            let y = min(max(hoverPoint.y + hoverVector.dy * 0.04, 0), 1)
-            let shimmer = 0.5 + 0.5 * sin(elapsed * 1.6)
-
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        .white.opacity(isActive ? 0.07 : 0.05),
-                        .clear
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                RadialGradient(
-                    colors: [
-                        .white.opacity(isActive ? 0.04 : 0.0),
-                        accent.opacity(isActive ? (colorScheme == .dark ? 0.03 : 0.02) : 0.0),
-                        .clear
-                    ],
-                    center: UnitPoint(x: x, y: y),
-                    startRadius: 6,
-                    endRadius: isActive ? 92 + shimmer * 14 : 1
-                )
-                .blur(radius: 18)
-                .blendMode(colorScheme == .dark ? .plusLighter : .screen)
-
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        accent.opacity(isActive ? 0.01 + shimmer * 0.005 : 0),
-                        .white.opacity(isActive ? 0.01 : 0),
-                        .clear
-                    ],
-                    startPoint: UnitPoint(x: max(0, x - 0.18), y: max(0, y - 0.24)),
-                    endPoint: UnitPoint(x: min(1, x + 0.18), y: min(1, y + 0.24))
-                )
-                .blur(radius: 24)
-                .opacity(isActive ? 0.72 : 0)
-            }
-        }
-    }
-}
-
-struct CardPreviewShaderOverlay: View {
-    let accent: Color
-    let isActive: Bool
-    let hoverPoint: UnitPoint
-    let colorScheme: ColorScheme
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isActive)) { timeline in
-            let elapsed = timeline.date.timeIntervalSinceReferenceDate
-            let sweep = isActive ? (elapsed.truncatingRemainder(dividingBy: 2.4) / 2.4) : 0.5
-            let shiftedX = min(max(hoverPoint.x * 0.88 + sweep * 0.12, 0), 1)
-
-            ZStack {
-                RadialGradient(
-                    colors: [
-                        accent.opacity(isActive ? (colorScheme == .dark ? 0.065 : 0.04) : 0),
-                        .clear
-                    ],
-                    center: UnitPoint(x: hoverPoint.x, y: hoverPoint.y),
-                    startRadius: 10,
-                    endRadius: 82
-                )
-                .blur(radius: 16)
-
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        .white.opacity(isActive ? 0.035 : 0),
-                        accent.opacity(isActive ? 0.03 : 0),
-                        .clear
-                    ],
-                    startPoint: UnitPoint(x: shiftedX - 0.12, y: 0.12),
-                    endPoint: UnitPoint(x: shiftedX + 0.12, y: 0.88)
-                )
-                .blur(radius: 22)
-            }
-            .opacity(isActive ? 0.68 : 0)
-            .blendMode(colorScheme == .dark ? .plusLighter : .screen)
-            .allowsHitTesting(false)
         }
     }
 }
