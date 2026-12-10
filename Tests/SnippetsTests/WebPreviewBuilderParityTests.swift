@@ -80,6 +80,10 @@ final class WebPreviewBuilderParityTests: XCTestCase {
             Case(name: "css plain", flavor: .css, sources: [source(.css, ".demo button { background: hotpink; }")]),
             Case(name: "css with markup", flavor: .css, sources: [source(.css, "<div class=\"x\">hi</div>\n<style>.x{color:red}</style>")]),
             Case(name: "css markup in string", flavor: .css, sources: [source(.css, ".a::before { content: \"<b>\"; } /* <div> */")]),
+            Case(name: "css synthesized nesting", flavor: .css, sources: [source(.css, ".card { padding: 1rem }\n.card .title, .card > .badge { font-size: 2rem }\n.card .btn-primary:hover { color: red }\n.title { color: blue }\nul.menu li a.nav-link:not(.x) { color: red }")]),
+            Case(name: "css synthesized siblings and void", flavor: .css, sources: [source(.css, ".toggle input[type=checkbox]:checked + .slider::before { left: 1px }\n.toggle input ~ .knob {}\nimg.avatar .x {}")]),
+            Case(name: "css synthesized BEM and keyframes", flavor: .css, sources: [source(.css, "@keyframes spin { from { transform: rotate(0) } 50% { opacity: .5 } to { transform: rotate(1turn) } }\r\n.cursor-grid { position: relative; }\r\n.cursor-grid__canvas { display: block; }\n@media (max-width: 600px) { .loader, h2.section-title { animation: spin 1s } }")]),
+            Case(name: "css element-only keeps demo", flavor: .css, sources: [source(.css, "h1, p { margin: 0 } :root { --x: 1 }")]),
             Case(name: "css with connected markup", flavor: .css, sources: [source(.html, "<div class=card>c</div>"), source(.css, ".base{}"), source(.css, ".card{border:1px solid}")]),
             // JavaScript / TypeScript
             Case(name: "js", flavor: .javascript, sources: [source(.javascript, "const xs = [1,2,3].map(x => x * 2);\nconsole.log(xs, '</script>', \"tab\\there\");")]),
