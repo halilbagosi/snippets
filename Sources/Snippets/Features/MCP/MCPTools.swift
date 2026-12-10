@@ -33,6 +33,7 @@ final class SnippetMCPTools: MCPToolProvider {
         case "list_collections": return try collections()
         case "create_snippet": return try create(arguments)
         case "update_snippet": return try update(arguments)
+        case "create_collection": return try createCollection(arguments)
         default: throw MCPToolError.invalidArguments("Unknown tool: \(name)")
         }
     }
@@ -127,6 +128,43 @@ final class SnippetMCPTools: MCPToolProvider {
             context.rollback()
             throw error
         }
+    }
+
+    /// Creates a collection, or a subcollection under `parent`. Like the
+    /// in-app editor, a live collection with the same name (case ignored)
+    /// under the same parent is reused rather than duplicated.
+    private func createCollection(_ a: [String: JSONValue]) throws -> JSONValue {
+        guard editsAllowed() else { throw MCPToolError.failed(Self.editsOffMessage) }
+        let name = try Self.nonBlank(try requiredString(a, "name"), "name")
+        let parent = try string(a, "parent").map { try liveCollection($0) }
+        let parentID = parent?.persistentModelID
+
+        let live = try context.fetch(
+            FetchDescriptor<SnippetCollection>(predicate: #Predicate { $0.deletedAt == nil })
+        )
+        if let existing = live.first(where: {
+            $0.name.caseInsensitiveCompare(name) == .orderedSame && $0.parent?.persistentModelID == parentID
+        }) {
+            return collectionFields(existing, created: false)
+        }
+        let collection = SnippetCollection(name: name, parent: parent)
+        context.insert(collection)
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        return collectionFields(collection, created: true)
+    }
+
+    private func collectionFields(_ c: SnippetCollection, created: Bool) -> JSONValue {
+        [
+            "id": .string(c.uuid?.uuidString ?? ""),
+            "name": .string(c.name),
+            "parent": c.parent.map { .string($0.name) } ?? .null,
+            "created": .bool(created),
+        ]
     }
 
     private func update(_ a: [String: JSONValue]) throws -> JSONValue {
@@ -232,15 +270,21 @@ final class SnippetMCPTools: MCPToolProvider {
 
     /// A live collection by uuid or, failing that, by case-insensitive name.
     private func collectionUUID(_ ref: String) throws -> UUID {
-        let live = try context.fetch(
-            FetchDescriptor<SnippetCollection>(predicate: #Predicate { $0.deletedAt == nil })
-        )
-        let match = live.first { $0.uuid?.uuidString.caseInsensitiveCompare(ref) == .orderedSame }
-            ?? live.first { $0.name.caseInsensitiveCompare(ref) == .orderedSame }
-        guard let uuid = match?.uuid else {
+        guard let uuid = try liveCollection(ref).uuid else {
             throw MCPToolError.failed("No collection named or with id \(ref).")
         }
         return uuid
+    }
+
+    private func liveCollection(_ ref: String) throws -> SnippetCollection {
+        let live = try context.fetch(
+            FetchDescriptor<SnippetCollection>(predicate: #Predicate { $0.deletedAt == nil })
+        )
+        guard let match = live.first(where: { $0.uuid?.uuidString.caseInsensitiveCompare(ref) == .orderedSame })
+            ?? live.first(where: { $0.name.caseInsensitiveCompare(ref) == .orderedSame }) else {
+            throw MCPToolError.failed("No collection named or with id \(ref).")
+        }
+        return match
     }
 
     // MARK: - Shapes
@@ -329,7 +373,7 @@ final class SnippetMCPTools: MCPToolProvider {
         ),
         MCPTool(
             name: "list_collections",
-            description: "The user's snippet collections (folders), with ids and snippet counts. Use to find a collection the user named for find_snippets or create_snippet.",
+            description: "The user's snippet collections (folders), with ids, parent collection and snippet counts. Use to find a collection the user named for find_snippets, create_snippet or create_collection.",
             inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
         ),
         MCPTool(
@@ -368,6 +412,25 @@ final class SnippetMCPTools: MCPToolProvider {
                     "description": ["type": "string"],
                 ],
                 "required": ["id"],
+                "additionalProperties": false,
+            ]
+        ),
+        MCPTool(
+            name: "create_collection",
+            description: """
+                Create a collection (folder) in the user's snippet library, or a subcollection inside an \
+                existing one by passing parent. Use when the user asks for a new collection, or to file a \
+                snippet in a collection that doesn't exist yet: create it, then pass its id as create_snippet's \
+                collection. If a collection with that name already exists under the same parent it is returned \
+                instead (created: false). Requires the user to allow agent edits in Snippets ▸ Settings ▸ Agents.
+                """,
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "name": ["type": "string", "description": "The collection's name."],
+                    "parent": ["type": "string", "description": "To make a subcollection: the name or id of an existing collection from list_collections. Omit for a top-level collection."],
+                ],
+                "required": ["name"],
                 "additionalProperties": false,
             ]
         ),

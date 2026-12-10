@@ -1,0 +1,143 @@
+<p class="eyebrow reveal">// shared with you</p>
+<h1 class="headline reveal" id="share-title">Shared snippets</h1>
+<p class="lede reveal" id="share-lede">Someone shared code from Snippets with you.</p>
+
+<div class="share-actions reveal" id="share-actions" hidden>
+  <a class="btn btn-primary" id="share-open" href="#">Open in Snippets</a>
+  <a class="btn btn-glass" href="https://github.com/halilbagosi/snippetsPage/releases/latest/download/Snippets.dmg">Get Snippets for Mac</a>
+</div>
+<p class="share-note reveal" id="share-note" hidden>The code travels inside this link and was never uploaded anywhere.
+Snippets asks before it imports anything, and nothing runs until you run a preview.</p>
+
+<div id="share-list" aria-live="polite"></div>
+<noscript><p>This page needs JavaScript to read the snippets inside the link.</p></noscript>
+
+<script>
+(function () {
+  "use strict";
+  var title = document.getElementById("share-title");
+  var lede = document.getElementById("share-lede");
+  var list = document.getElementById("share-list");
+  // A link decompresses to at most this much (the app uses the same cap).
+  var MAX_BYTES = 8 * 1024 * 1024;
+
+  function fail(message) {
+    title.textContent = "Can’t open this link";
+    lede.textContent = message;
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;   // never innerHTML: this is someone else's text
+    return node;
+  }
+
+  function bytesFromBase64URL(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var bin = atob(s), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function inflate(bytes) {
+    var reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    var chunks = [], total = 0;
+    for (;;) {
+      var r = await reader.read();
+      if (r.done) break;
+      total += r.value.length;
+      if (total > MAX_BYTES) { reader.cancel(); throw new Error("too large"); }
+      chunks.push(r.value);
+    }
+    var joined = new Uint8Array(total), at = 0;
+    chunks.forEach(function (c) { joined.set(c, at); at += c.length; });
+    return new TextDecoder().decode(joined);
+  }
+
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+  function snippetCard(s) {
+    var card = el("article", "card glass share-snippet");
+    var head = el("div", "share-snippet-head");
+    head.appendChild(el("h3", "", s.title || "Untitled"));
+    head.appendChild(el("span", "share-lang", String(s.language || "")));
+    card.appendChild(head);
+    if (s.description) card.appendChild(el("p", "share-desc", s.description));
+    var pre = el("pre", "share-code");
+    pre.appendChild(el("code", "", String(s.code || "")));
+    card.appendChild(pre);
+    var copy = el("button", "btn btn-glass share-copy", "copy");
+    copy.type = "button";
+    copy.addEventListener("click", function () {
+      navigator.clipboard.writeText(String(s.code || "")).then(function () {
+        copy.textContent = "copied";
+        setTimeout(function () { copy.textContent = "copy"; }, 1500);
+      });
+    });
+    card.appendChild(copy);
+    return card;
+  }
+
+  function render(archive) {
+    var snippets = Array.isArray(archive.snippets) ? archive.snippets : [];
+    var collections = Array.isArray(archive.collections) ? archive.collections : [];
+    var byID = {};
+    collections.forEach(function (c) { byID[c.id] = c; });
+    function path(c) {
+      var names = [], seen = {};
+      while (c && !seen[c.id]) { seen[c.id] = true; names.unshift(c.name); c = byID[c.parentID]; }
+      return names.join(" / ");
+    }
+
+    if (collections.length === 1 && collections[0]) {
+      title.textContent = collections[0].name || "Shared collection";
+    } else if (snippets.length === 1 && collections.length === 0) {
+      title.textContent = snippets[0].title || "Shared snippet";
+    }
+    lede.textContent = plural(snippets.length, "snippet", "snippets")
+      + (collections.length ? " in " + plural(collections.length, "collection", "collections") : "")
+      + ", shared from Snippets.";
+
+    // Group by the first shared collection each snippet sits in.
+    var groups = [], groupOf = {};
+    snippets.forEach(function (s) {
+      var c = (s.collectionIDs || []).map(function (id) { return byID[id]; }).filter(Boolean)[0];
+      var key = c ? c.id : "";
+      if (!(key in groupOf)) { groupOf[key] = groups.length; groups.push({ label: c ? path(c) : "", items: [] }); }
+      groups[groupOf[key]].items.push(s);
+    });
+    groups.forEach(function (g) {
+      // With any heading on the page, loose snippets need one of their own,
+      // or they read as part of the group above them.
+      if (groups.length > 1) list.appendChild(el("h2", "share-group", g.label || "Other snippets"));
+      g.items.forEach(function (s) { list.appendChild(snippetCard(s)); });
+    });
+  }
+
+  async function main() {
+    var fragment = location.hash.slice(1);
+    if (!fragment) { fail("This link has no snippets in it. Ask for it to be sent again."); return; }
+    if (fragment.indexOf("v1.") !== 0) { fail("This link was made by a newer version of Snippets."); return; }
+    if (typeof DecompressionStream === "undefined") { fail("Your browser is too old to read this link."); return; }
+    var archive;
+    try {
+      archive = JSON.parse(await inflate(bytesFromBase64URL(fragment.slice(3))));
+      if (archive.format !== "com.halilbagosi.snippets") throw new Error("format");
+    } catch (e) {
+      fail("This link is incomplete or damaged. Ask for it to be sent again.");
+      return;
+    }
+    document.getElementById("share-open").href = "snippets://share#" + fragment;
+    document.getElementById("share-actions").hidden = false;
+    document.getElementById("share-note").hidden = false;
+    render(archive);
+  }
+
+  // Another link opened in this tab changes only the fragment, which doesn't
+  // reload the page; start over so the old link's snippets don't linger.
+  window.addEventListener("hashchange", function () { location.reload(); });
+  main();
+})();
+</script>

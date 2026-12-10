@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import Snippets
 
@@ -872,6 +873,109 @@ final class WebPreviewHTMLBuilderTests: XCTestCase {
         XCTAssertTrue(doc.contains("__snippetConsole"))
     }
 
+    // MARK: Multi-file WebGL2
+
+    private let vertexShader = "#version 300 es\nin vec2 position;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); }"
+    private let fragmentShader = "#version 300 es\nprecision highp float;\nout vec4 color;\nvoid main() { color = vec4(1.0); }"
+
+    func test_isVertexShader_looksForGLPositionOutsideComments() {
+        XCTAssertTrue(WebPreviewHTMLBuilder.isVertexShader(vertexShader))
+        XCTAssertFalse(WebPreviewHTMLBuilder.isVertexShader(fragmentShader))
+        XCTAssertFalse(WebPreviewHTMLBuilder.isVertexShader("// gl_Position = x;\nvoid main() {}"))
+    }
+
+    func test_glslConnections_contributeToScriptEntries() {
+        for entry in [SupportedLanguage.javascript, .typescript, .react, .html] {
+            XCTAssertTrue(SnippetLinker.canContribute(.glsl, toEntry: entry), entry.rawValue)
+        }
+        XCTAssertFalse(SnippetLinker.canContribute(.glsl, toEntry: .css))
+    }
+
+    func test_webgl2Project_jsEntry_exposesConnectedShadersByTitle() {
+        let doc = linkedDocument([
+            LinkedSource(language: .glsl, code: vertexShader, title: "quad.vert"),
+            LinkedSource(language: .glsl, code: fragmentShader, title: "solid.frag"),
+            LinkedSource(language: .javascript, code: "const gl = canvas.getContext('webgl2');", title: "main.js"),
+        ], .javascript)
+        XCTAssertTrue(doc.contains("window.__snippetShader = function"))
+        XCTAssertTrue(doc.contains("x-shader"))
+        XCTAssertTrue(doc.contains("quad.vert") && doc.contains("solid.frag"))
+        XCTAssertTrue(doc.contains("window.fetch = function"), "fetch(\"solid.frag\") resolves to the connected shader")
+        // The registry runs before the entry program.
+        let source = try! XCTUnwrap(doc.range(of: "__snippetSource = "))
+        let program = String(doc[source.upperBound...])
+        XCTAssertLessThan(program.range(of: "__snippetShaders")!.lowerBound,
+                          program.range(of: "getContext")!.lowerBound)
+    }
+
+    func test_webgl2Project_rewritesShaderImportsAndStripsModuleSyntax() {
+        let entry = """
+        import vert from './shaders/quad.vert?raw';
+        import { createProgram } from "./gl.js";
+        export function start() { createProgram(vert); }
+        """
+        let prepared = WebPreviewHTMLBuilder.preparingScriptProject([
+            LinkedSource(language: .glsl, code: vertexShader, title: "quad.vert"),
+            LinkedSource(language: .javascript, code: "export function createProgram(v) {}", title: "gl.js"),
+            LinkedSource(language: .javascript, code: entry, title: "main.js"),
+        ], entryFlavor: .javascript)
+        let code = prepared.last!.code
+        XCTAssertTrue(code.contains(#"const vert = __snippetShader("./shaders/quad.vert?raw");"#), code)
+        XCTAssertFalse(code.contains("import"), code)
+        XCTAssertFalse(code.contains("export"), code)
+        XCTAssertTrue(code.contains("function start()"), code)
+        // The helper loses its export marker too, and the runtime leads.
+        XCTAssertEqual(prepared[0].language, .javascript)
+        XCTAssertTrue(prepared[0].code.contains("__snippetShaders"))
+        XCTAssertTrue(prepared.contains { $0.code.trimmingCharacters(in: .whitespacesAndNewlines) == "function createProgram(v) {}" })
+    }
+
+    func test_webgl2Project_singlePlainScript_isLeftAlone() {
+        let linked = [LinkedSource(language: .javascript, code: "const importantThing = 1;\nconsole.log(importantThing)")]
+        XCTAssertEqual(WebPreviewHTMLBuilder.preparingScriptProject(linked, entryFlavor: .javascript), linked)
+    }
+
+    func test_webgl2Project_htmlEntry_putsRegistryAheadOfInlineScripts() {
+        let page = "<html><head><title>t</title></head><body><script>const s = document.getElementById('vs').text;</script></body></html>"
+        let doc = linkedDocument([
+            LinkedSource(language: .glsl, code: vertexShader, title: "Vertex"),
+            LinkedSource(language: .html, code: page, title: "index.html"),
+        ], .html)
+        XCTAssertLessThan(doc.range(of: "__snippetShaders")!.lowerBound,
+                          doc.range(of: "getElementById('vs')")!.lowerBound)
+        // The CSP still comes first.
+        XCTAssertLessThan(doc.range(of: "Content-Security-Policy")!.lowerBound,
+                          doc.range(of: "__snippetShaders")!.lowerBound)
+    }
+
+    func test_webgl2Project_sourceUpdateReplaysRegistry() throws {
+        let script = try XCTUnwrap(WebPreviewHTMLBuilder.sourceUpdateScript(linked: [
+            LinkedSource(language: .glsl, code: fragmentShader, title: "solid.frag"),
+            LinkedSource(language: .javascript, code: "draw()", title: "main.js"),
+        ], entryFlavor: .javascript))
+        XCTAssertTrue(script.contains("solid.frag"))
+    }
+
+    func test_glslEntry_connectedVertexShader_becomesVertexStage() {
+        let doc = linkedDocument([
+            LinkedSource(language: .glsl, code: vertexShader, title: "quad.vert"),
+            LinkedSource(language: .glsl, code: "void main() { fragColor = vec4(1.0); }", title: "frag"),
+        ], .glsl)
+        let vertexLine = try! XCTUnwrap(doc.components(separatedBy: "\n").first { $0.contains("const __vertexSource") })
+        XCTAssertTrue(vertexLine.contains("in vec2 position"), vertexLine)
+        let fragmentLine = try! XCTUnwrap(doc.components(separatedBy: "\n").first { $0.contains("const __fragmentSource") })
+        XCTAssertFalse(fragmentLine.contains("gl_Position"), fragmentLine)
+    }
+
+    func test_glslEntry_connectedVertexShaderWithoutVersion_takesFragmentVersion() {
+        let doc = linkedDocument([
+            LinkedSource(language: .glsl, code: "in vec2 a;\nvoid main() { gl_Position = vec4(a, 0.0, 1.0); }"),
+            LinkedSource(language: .glsl, code: "void main() { fragColor = vec4(1.0); }"),
+        ], .glsl)
+        let vertexLine = try! XCTUnwrap(doc.components(separatedBy: "\n").first { $0.contains("const __vertexSource") })
+        XCTAssertTrue(vertexLine.contains(##""#version 300 es\nin vec2 a;"##), vertexLine)
+    }
+
     func test_linked_glslEntry_concatenatesHelpersBeforeEntry() {
         let doc = linkedDocument([
             LinkedSource(language: .glsl, code: "float glow(float x) { return x * 2.0; }"),
@@ -1013,5 +1117,80 @@ extension WebPreviewHTMLBuilderTests {
             WebPreviewHTMLBuilder.firstJSXElement(in: nested).map { String(nested[$0]) },
             "<A><A>inner</A></A>"
         )
+    }
+}
+
+/// Runs a generated multi-file WebGL2 document in a real WKWebView: string
+/// checks can't tell whether the in-page shader registry actually works.
+@MainActor
+final class WebGL2ProjectExecutionTests: XCTestCase {
+    private final class LoadWaiter: NSObject, WKNavigationDelegate {
+        let loaded: XCTestExpectation
+        init(_ loaded: XCTestExpectation) { self.loaded = loaded }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded.fulfill() }
+    }
+
+    func test_jsProject_compilesConnectedShadersFoundEveryWay() async throws {
+        let vertex = "#version 300 es\nin vec2 position;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); }"
+        let fragment = "#version 300 es\nprecision highp float;\nout vec4 color;\nvoid main() { color = vec4(1.0, 0.0, 0.0, 1.0); }"
+        let helper = """
+        export function link(gl, vs, fs) {
+          const program = gl.createProgram();
+          for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, src);
+            gl.compileShader(s);
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+            gl.attachShader(program, s);
+          }
+          gl.linkProgram(program);
+          return gl.getProgramParameter(program, gl.LINK_STATUS);
+        }
+        """
+        let entry = """
+        import vs from "./shaders/quad.vert?raw";
+        import { link } from "./gl.js";
+        window.__result = { importOK: vs.includes("gl_Position") };
+        window.__result.elementOK = document.getElementById("solid-frag").text.includes("out vec4 color");
+        window.__result.aliasOK = document.getElementById("fragment-shader") !== null;
+        const gl = document.createElement("canvas").getContext("webgl2");
+        window.__result.webgl2 = !!gl;
+        fetch("shaders/solid.frag").then((r) => r.text()).then((fs) => {
+          window.__result.fetchOK = fs.includes("out vec4 color");
+          window.__result.linked = gl ? link(gl, vs, fs) : null;
+        }).catch((e) => { window.__result.error = String(e); });
+        """
+        let doc = WebPreviewHTMLBuilder.document(
+            linked: [
+                LinkedSource(language: .glsl, code: vertex, title: "quad.vert"),
+                LinkedSource(language: .glsl, code: fragment, title: "solid.frag"),
+                LinkedSource(language: .javascript, code: helper, title: "gl.js"),
+                LinkedSource(language: .javascript, code: entry, title: "main.js"),
+            ],
+            entryFlavor: .javascript,
+            appearance: .init(isDark: true, backgroundHex: "#000000", textHex: "#FFFFFF"),
+            runtime: .init(react: "", reactDOM: "", babel: "")
+        )
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let waiter = LoadWaiter(expectation(description: "loaded"))
+        webView.navigationDelegate = waiter
+        webView.loadHTMLString(doc, baseURL: nil)
+        await fulfillment(of: [waiter.loaded], timeout: 10)
+
+        var result: [String: Any] = [:]
+        for _ in 0..<50 {
+            let raw = try await webView.evaluateJavaScript("JSON.stringify(window.__result || {})") as? String ?? "{}"
+            result = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] ?? [:]
+            if result["fetchOK"] != nil || result["error"] != nil { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertNil(result["error"], "\(result)")
+        XCTAssertEqual(result["importOK"] as? Bool, true, "\(result)")
+        XCTAssertEqual(result["elementOK"] as? Bool, true, "\(result)")
+        XCTAssertEqual(result["aliasOK"] as? Bool, true, "\(result)")
+        XCTAssertEqual(result["fetchOK"] as? Bool, true, "\(result)")
+        if result["webgl2"] as? Bool == true {
+            XCTAssertEqual(result["linked"] as? Bool, true, "\(result)")
+        }
     }
 }
