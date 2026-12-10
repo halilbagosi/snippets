@@ -78,9 +78,10 @@ struct SnippetArchive: Codable, Equatable {
 
     // MARK: Coding
 
-    func encoded() throws -> Data {
+    /// `pretty: false` is for share links, where every byte lengthens the URL.
+    func encoded(pretty: Bool = true) throws -> Data {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
             try container.encode(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))

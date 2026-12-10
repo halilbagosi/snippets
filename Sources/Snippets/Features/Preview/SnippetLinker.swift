@@ -15,6 +15,9 @@ protocol LinkableSnippet {
 struct LinkedSource: Equatable {
     let language: SupportedLanguage
     let code: String
+    /// The snippet's title. Scripts find connected GLSL shaders by it
+    /// (`__snippetShader("blur.frag")`, `fetch("shaders/blur.frag")`).
+    var title: String = ""
 }
 
 /// Flattens a snippet's dependency graph into the ordered sources its
@@ -32,8 +35,8 @@ enum SnippetLinker {
         let (deps, excluded) = orderedDependencies(of: entry) {
             canContribute($0.linkLanguage, toEntry: entry.linkLanguage)
         }
-        let sources = deps.map { LinkedSource(language: $0.linkLanguage, code: $0.linkCode) }
-            + [LinkedSource(language: entry.linkLanguage, code: entry.linkCode)]
+        let sources = deps.map { LinkedSource(language: $0.linkLanguage, code: $0.linkCode, title: $0.linkTitle) }
+            + [LinkedSource(language: entry.linkLanguage, code: entry.linkCode, title: entry.linkTitle)]
         return Resolution(sources: sources, excluded: excluded)
     }
 
@@ -155,7 +158,9 @@ enum SnippetLinker {
     static func canContribute(_ dep: SupportedLanguage, toEntry entry: SupportedLanguage) -> Bool {
         switch entry {
         case .html, .react, .javascript, .typescript:
-            return [.css, .javascript, .typescript, .react, .html].contains(dep)
+            // GLSL joins as shader source the scripts compile themselves —
+            // a multi-file WebGL2 project.
+            return [.css, .javascript, .typescript, .react, .html, .glsl].contains(dep)
         case .css:
             // A CSS entry previews against connected markup; extra CSS layers in.
             return [.html, .css].contains(dep)

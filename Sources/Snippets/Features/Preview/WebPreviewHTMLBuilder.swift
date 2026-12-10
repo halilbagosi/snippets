@@ -113,6 +113,7 @@ enum WebPreviewHTMLBuilder {
         runtime: PreviewRuntime,
         policy: Policy = .denied
     ) -> String {
+        let linked = preparingScriptProject(linked, entryFlavor: entryFlavor)
         guard let entry = linked.last else {
             return skeleton(appearance: appearance, body: "")
         }
@@ -159,8 +160,20 @@ enum WebPreviewHTMLBuilder {
                 bootstrap: bootstrap, policy: policy
             )
         case .glsl:
-            let combined = (helpers.glsl.map(\.code) + [entry.code]).joined(separator: "\n\n")
-            return glslDocument(code: combined, appearance: appearance)
+            // A connected shader that writes gl_Position is the vertex stage;
+            // everything else concatenates into the fragment stage. Without a
+            // fragment source left there is nothing to split.
+            let all = helpers.glsl + [entry]
+            let vertex = all.filter { isVertexShader($0.code) }
+            let fragment = all.filter { !isVertexShader($0.code) }
+            if vertex.isEmpty || fragment.isEmpty {
+                return glslDocument(code: all.map(\.code).joined(separator: "\n\n"), vertex: nil, appearance: appearance)
+            }
+            return glslDocument(
+                code: fragment.map(\.code).joined(separator: "\n\n"),
+                vertex: vertex.map(\.code).joined(separator: "\n\n"),
+                appearance: appearance
+            )
         }
     }
 
@@ -1013,6 +1026,160 @@ enum WebPreviewHTMLBuilder {
         return allMatches(#"(?:function|const|let|var|class)\s+([A-Z]\w*)"#, in: code).last
     }
 
+    // MARK: - Multi-file WebGL2
+
+    /// Whether GLSL source is a vertex shader: it writes `gl_Position`,
+    /// which no fragment shader can. Comments are ignored.
+    static func isVertexShader(_ code: String) -> Bool {
+        let uncommented = code
+            .replacingOccurrences(of: #"/\*[\s\S]*?\*/"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"//[^\n]*"#, with: "", options: .regularExpression)
+        return uncommented.range(of: #"\bgl_Position\b"#, options: .regularExpression) != nil
+    }
+
+    /// File extensions a script imports shader source by.
+    private static let shaderImportPattern =
+        #"(?m)^[ \t]*import[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]*["']([^"'\n]*\.(?:glsl|vert|frag|vs|fs|vsh|fsh|comp)(?:\?[^"'\n]*)?)["'][ \t]*;?"#
+
+    /// Rewrites `import blur from "./blur.frag"` (Vite's `?raw` suffix too)
+    /// into a lookup of the connected GLSL snippet of that name.
+    static func rewritingShaderImports(_ code: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: shaderImportPattern) else { return code }
+        let range = NSRange(code.startIndex..., in: code)
+        return regex.stringByReplacingMatches(
+            in: code, range: range, withTemplate: "const $1 = __snippetShader(\"$2\");"
+        )
+    }
+
+    /// Whether a script uses static `import`/`export` syntax, which plain
+    /// `eval` rejects. Dynamic `import(` is not module syntax.
+    static func hasModuleSyntax(_ code: String) -> Bool {
+        code.range(
+            of: #"(?m)^[ \t]*(?:import(?:[ \t]+[\w${*"']|[ \t]*[{*"'])|export\b)"#, options: .regularExpression
+        ) != nil
+    }
+
+    /// Readies a script-entry project of several files to run as one: shader
+    /// imports become lookups, JS/TS module syntax between the files is
+    /// stripped (each file shares one scope, so a named import is already
+    /// satisfied), and when GLSL snippets are connected a runtime exposes
+    /// them — `__snippetShader(name)`, `window.__snippetShaders`,
+    /// `<script type="x-shader/x-…" id="…">` elements, and `fetch()` of a
+    /// shader's file name. Other entry flavors pass through untouched.
+    static func preparingScriptProject(
+        _ linked: [LinkedSource], entryFlavor: WebPreviewFlavor
+    ) -> [LinkedSource] {
+        guard [.javascript, .typescript, .react, .html].contains(entryFlavor),
+              let entry = linked.last else { return linked }
+        let shaders = linked.dropLast().filter { $0.language == .glsl }
+        var importsShaders = false
+        let prepared = linked.map { source -> LinkedSource in
+            guard [.javascript, .typescript, .react].contains(source.language) else { return source }
+            var code = rewritingShaderImports(source.code)
+            if code != source.code { importsShaders = true }
+            if entryFlavor != .react, hasModuleSyntax(code) {
+                code = stripModuleSyntax(code, rewriteDefaultExport: false)
+            }
+            return LinkedSource(language: source.language, code: code, title: source.title)
+        }
+        guard !shaders.isEmpty || importsShaders else { return prepared }
+
+        let runtime = shaderRuntime(shaders)
+        var result = Array(prepared.dropLast())
+        let preparedEntry = prepared.last ?? entry
+        switch entryFlavor {
+        case .html:
+            // The entry's own inline scripts run while the body parses, so the
+            // runtime goes ahead of them, in the head when there is one.
+            let tag = "<script>\n\(runtime)\n</script>"
+            let code = preparedEntry.code.range(of: "<head", options: .caseInsensitive) != nil
+                ? inserting(tag, afterTag: "<head", in: preparedEntry.code)
+                : tag + "\n" + preparedEntry.code
+            result.append(LinkedSource(language: .html, code: code, title: preparedEntry.title))
+        case .react:
+            // Not a helper: a helper that is a JSX usage snippet must stay
+            // first in the helper script to be recognized as one.
+            result.append(LinkedSource(
+                language: preparedEntry.language, code: runtime + "\n" + preparedEntry.code,
+                title: preparedEntry.title
+            ))
+        default:
+            result.insert(LinkedSource(language: .javascript, code: runtime, title: ""), at: 0)
+            result.append(preparedEntry)
+        }
+        return result
+    }
+
+    /// The in-page shader registry (plain JS, an IIFE so it declares nothing
+    /// a snippet could collide with). Safe to re-run: the hot-update path
+    /// replays it with the current shaders.
+    static func shaderRuntime(_ shaders: [LinkedSource]) -> String {
+        let entries = shaders.map { shader in
+            "{title:\(jsonLiteral(shader.title)),type:\(jsonLiteral(isVertexShader(shader.code) ? "vertex" : "fragment")),source:\(jsonLiteral(shader.code))}"
+        }.joined(separator: ",")
+        return """
+        (function () {
+          var list = [\(entries)];
+          function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
+          function keys(name) {
+            var base = String(name).split(/[?#]/)[0].split("/").pop();
+            var stem = base.replace(/\\.[^.]+$/, "");
+            return [base.toLowerCase(), slug(base), stem.toLowerCase(), slug(stem)];
+          }
+          var byKey = Object.create(null), named = {}, ids = [];
+          list.forEach(function (s) {
+            keys(s.title).forEach(function (k) { if (k && !(k in byKey)) byKey[k] = s; });
+            named[s.title] = s.source;
+            ids.push([slug(s.title), s]);
+          });
+          [["vertex", ["vertex-shader", "vs", "vshader", "vert"]], ["fragment", ["fragment-shader", "fs", "fshader", "frag"]]].forEach(function (pair) {
+            var ofType = list.filter(function (s) { return s.type === pair[0]; });
+            if (ofType.length !== 1) return;
+            named[pair[0]] = ofType[0].source;
+            [pair[0]].concat(pair[1]).forEach(function (k) {
+              if (!(k in byKey)) byKey[k] = ofType[0];
+              ids.push([k, ofType[0]]);
+            });
+          });
+          function lookup(name) {
+            var ks = keys(name);
+            for (var i = 0; i < ks.length; i++) if (ks[i] && byKey[ks[i]]) return byKey[ks[i]].source;
+            return null;
+          }
+          window.__snippetShaders = named;
+          window.__snippetLookupShader = lookup;
+          window.__snippetShader = function (name) {
+            var source = lookup(name);
+            if (source === null) {
+              throw new Error('No connected GLSL snippet matches "' + name + '". '
+                + (list.length ? "Connected shaders: " + list.map(function (s) { return s.title; }).join(", ") : "Connect the shader as a GLSL snippet."));
+            }
+            return source;
+          };
+          document.querySelectorAll("script[data-snippet-shader]").forEach(function (el) { el.remove(); });
+          ids.forEach(function (pair) {
+            if (!pair[0] || document.getElementById(pair[0])) return;
+            var el = document.createElement("script");
+            el.type = pair[1].type === "vertex" ? "x-shader/x-vertex" : "x-shader/x-fragment";
+            el.id = pair[0];
+            el.setAttribute("data-snippet-shader", "");
+            el.textContent = pair[1].source;
+            (document.head || document.documentElement).appendChild(el);
+          });
+          if (!window.__snippetFetchWrapped && window.fetch) {
+            window.__snippetFetchWrapped = true;
+            var originalFetch = window.fetch;
+            window.fetch = function (input) {
+              var url = typeof input === "string" ? input : (input && input.url) || String(input);
+              var source = window.__snippetLookupShader(url);
+              if (source !== null) return Promise.resolve(new Response(source, { headers: { "Content-Type": "text/plain" } }));
+              return originalFetch.apply(this, arguments);
+            };
+          }
+        })();
+        """
+    }
+
     // MARK: - GLSL
 
     /// Whether a fragment-only shader is Shadertoy-style: it defines
@@ -1028,7 +1195,7 @@ enum WebPreviewHTMLBuilder {
         return definesMainImage && !definesMain
     }
 
-    private static func glslDocument(code: String, appearance: Appearance) -> String {
+    private static func glslDocument(code: String, vertex: String?, appearance: Appearance) -> String {
         // Fragment-only snippets (shadertoy-style) get a prelude declaring the
         // version, precision, standard uniforms and output; full shaders with
         // their own #version pass through untouched.
@@ -1051,6 +1218,18 @@ enum WebPreviewHTMLBuilder {
             out vec4 fragColor;
             \(code)\(entry)
             """
+        }
+        // A connected vertex shader replaces the full-screen default. One
+        // without its own #version follows the fragment stage's, since both
+        // stages of a program must share a GLSL version.
+        let vertexSource: String
+        if let vertex {
+            let fragmentVersion = fragment.split(separator: "\n", maxSplits: 1).first
+                .map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let needsVersion = !vertex.contains("#version") && fragmentVersion.hasPrefix("#version")
+            vertexSource = jsonLiteral(needsVersion ? fragmentVersion + "\n" + vertex : vertex)
+        } else {
+            vertexSource = jsonLiteral("#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }")
         }
         let body = """
         <canvas id="glcanvas"></canvas>
@@ -1086,7 +1265,7 @@ enum WebPreviewHTMLBuilder {
           }
         }
         const __fragmentSource = \(jsonLiteral(fragment));
-        const __vertexSource = ["#version 300 es", "in vec2 p;", "void main() { gl_Position = vec4(p, 0.0, 1.0); }"].join("\\n");
+        const __vertexSource = \(vertexSource);
         const canvas = document.getElementById("glcanvas");
         const gl = canvas.getContext("webgl2");
         if (!gl) {
@@ -1113,9 +1292,16 @@ enum WebPreviewHTMLBuilder {
             const buf = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, buf);
             gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
-            const loc = gl.getAttribLocation(program, "p");
-            gl.enableVertexAttribArray(loc);
-            gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+            // The default vertex stage reads "p"; a connected one names its
+            // own position input, so feed the triangle to its first attribute.
+            let loc = gl.getAttribLocation(program, "p");
+            if (loc < 0 && gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES) > 0) {
+              loc = gl.getAttribLocation(program, gl.getActiveAttrib(program, 0).name);
+            }
+            if (loc >= 0) {
+              gl.enableVertexAttribArray(loc);
+              gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+            }
             const uTime = gl.getUniformLocation(program, "iTime");
             const uResolution = gl.getUniformLocation(program, "iResolution");
             const uMouse = gl.getUniformLocation(program, "iMouse");
@@ -1222,6 +1408,7 @@ enum WebPreviewHTMLBuilder {
         entryFlavor: WebPreviewFlavor,
         policy: Policy = .denied
     ) -> String? {
+        let linked = preparingScriptProject(linked, entryFlavor: entryFlavor)
         guard let entry = linked.last else { return nil }
         let scriptHelpers = helperRoles(in: linked, entryFlavor: entryFlavor).script
         let helperScript = scriptHelpers.map(\.code).joined(separator: "\n\n")

@@ -147,8 +147,9 @@ Whatever the agent, the server is the same stdio command:
 
 Agents can `find_snippets`, `list_collections`, `get_snippet` and
 `use_snippet` (code ready to paste, with its linked snippets resolved in
-order). With **Allow Agents to Edit** on, they can also `create_snippet` and
-`update_snippet`, so "save this function as a snippet" works from any of
+order). With **Allow Agents to Edit** on, they can also `create_snippet`,
+`update_snippet` and `create_collection` (top-level, or a subcollection
+under a `parent`), so "save this function as a snippet" works from any of
 them. The server tells the agent how: save exactly the code you pointed at,
 verbatim, with a short title, its language and a one-line description, then
 report the title. Code an agent wraps in a Markdown fence is unwrapped, and
