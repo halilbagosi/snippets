@@ -1924,10 +1924,19 @@ struct ContentView: View {
         saveOrToast(modelContext)
         
         if editingCollection == nil {
-            selectedCollectionID = collection.persistentModelID
-            sidebarSelectionContext = .collection(collection.persistentModelID)
+            // A new collection lands in the gallery, not inside itself: show
+            // All Snippets (where it appears as a card) and reveal it in the
+            // sidebar. Bare mutations — a gallery-wide withAnimation fights
+            // the grid's own reflow animation.
+            selectedSnippetID = nil
+            selectedCollectionID = nil
+            sidebarSelectionContext = .allSnippets
             isLibrarySectionExpanded = true
-            expandedCollections.insert(collection.persistentModelID)
+            var ancestor = collection.parent
+            while let next = ancestor {
+                expandedCollections.insert(next.persistentModelID)
+                ancestor = next.parent
+            }
         }
     }
 

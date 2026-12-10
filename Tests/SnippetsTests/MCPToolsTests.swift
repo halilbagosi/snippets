@@ -58,9 +58,10 @@ final class MCPToolsTests: XCTestCase {
 
     // MARK: Listing
 
-    func test_tools_listsTheSixToolsWithObjectSchemas() {
+    func test_tools_listsTheSevenToolsWithObjectSchemas() {
         XCTAssertEqual(tools.tools.map(\.name),
-                       ["find_snippets", "get_snippet", "use_snippet", "list_collections", "create_snippet", "update_snippet"])
+                       ["find_snippets", "get_snippet", "use_snippet", "list_collections", "create_snippet", "update_snippet",
+                        "create_collection"])
         for tool in tools.tools { XCTAssertEqual(tool.inputSchema["type"], "object", tool.name) }
     }
 
@@ -121,6 +122,69 @@ final class MCPToolsTests: XCTestCase {
         XCTAssertEqual(rows[1]["parent"], .null)
         XCTAssertEqual(rows[1]["snippetCount"], 2)
         XCTAssertEqual(rows[1]["id"], .string(web.uuid!.uuidString))
+    }
+
+    // MARK: create_collection
+
+    private func liveCollections() throws -> [SnippetCollection] {
+        try context.fetch(FetchDescriptor<SnippetCollection>(predicate: #Predicate { $0.deletedAt == nil }))
+    }
+
+    func test_createCollection_refusedWhenEditsOff() throws {
+        assertFails("create_collection", ["name": "Web"], .failed(SnippetMCPTools.editsOffMessage))
+        XCTAssertTrue(try liveCollections().isEmpty)
+    }
+
+    func test_createCollection_makesTopLevelCollection() throws {
+        allowEdits = true
+        let result = try tools.call("create_collection", arguments: ["name": "  Web  "])
+        let made = try XCTUnwrap(try liveCollections().first)
+        XCTAssertEqual(made.name, "Web")
+        XCTAssertNil(made.parent)
+        XCTAssertEqual(result["id"], .string(made.uuid!.uuidString))
+        XCTAssertEqual(result["parent"], .null)
+        XCTAssertEqual(result["created"], true)
+    }
+
+    func test_createCollection_withParent_makesSubcollection() throws {
+        allowEdits = true
+        let web = SnippetCollection(name: "Web")
+        context.insert(web)
+        try context.save()
+
+        let byName = try tools.call("create_collection", arguments: ["name": "CSS", "parent": "web"])
+        XCTAssertEqual(byName["parent"], "Web")
+        let byID = try tools.call("create_collection", arguments: ["name": "JS", "parent": .string(web.uuid!.uuidString)])
+        XCTAssertEqual(byID["parent"], "Web")
+        XCTAssertEqual(Set(web.children.map(\.name)), ["CSS", "JS"])
+    }
+
+    func test_createCollection_reusesSameNameUnderSameParentOnly() throws {
+        allowEdits = true
+        let web = SnippetCollection(name: "Web")
+        context.insert(web)
+        try context.save()
+
+        let again = try tools.call("create_collection", arguments: ["name": "WEB"])
+        XCTAssertEqual(again["created"], false)
+        XCTAssertEqual(again["id"], .string(web.uuid!.uuidString))
+        // Same name, different parent: a new subcollection.
+        let nested = try tools.call("create_collection", arguments: ["name": "Web", "parent": "Web"])
+        XCTAssertEqual(nested["created"], true)
+        XCTAssertEqual(try liveCollections().count, 2)
+    }
+
+    func test_createCollection_rejectsBlankNameAndUnknownParent() throws {
+        allowEdits = true
+        assertFails("create_collection", ["name": "  "], .invalidArguments("name can't be blank"))
+        assertFails("create_collection", ["name": "X", "parent": "Nope"],
+                    .failed("No collection named or with id Nope."))
+        let gone = SnippetCollection(name: "Gone")
+        gone.deletedAt = .now
+        context.insert(gone)
+        assertFails("create_collection", ["name": "X", "parent": "Gone"],
+                    .failed("No collection named or with id Gone."))
+        XCTAssertEqual(try liveCollections().count, 0)
     }
 
     // MARK: find_snippets
