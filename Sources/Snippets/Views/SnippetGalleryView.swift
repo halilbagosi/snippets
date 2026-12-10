@@ -544,6 +544,8 @@ struct SnippetGalleryView: View {
                             onRestore: {
                                 onRestoreCollection?(collection)
                             },
+                            moveCandidates: availableCollections,
+                            onMove: onMoveSelection.map { move in { target in move([], [collection], target) } },
                             onPermanentDelete: {
                                 onPermanentDeleteCollection?(collection)
                             }

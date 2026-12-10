@@ -507,6 +507,19 @@ for old, new in (("", "/"), ("support/", "/support/"), ("privacy/", "/privacy/")
     out.write_text(REDIRECT.format(to=new, url=SITE_URL + new))
 print("wrote redirects under site/snippets/")
 
+# The share page previews snippets with the same runtimes the app bundles,
+# fetched only when a preview needs them; site/preview-builder.js is the
+# app's preview engine, ported (see WebPreviewBuilderParityTests).
+PREVIEW_RUNTIME = ROOT / "Sources" / "Snippets" / "Resources" / "WebPreview"
+(SITE / "preview").mkdir(exist_ok=True)
+for name in ["react.production.min.js", "react-dom.production.min.js", "babel.min.js",
+             "tailwind.browser.min.js", "bootstrap.min.css", "bootstrap.bundle.min.js"]:
+    data = (PREVIEW_RUNTIME / name).read_bytes()
+    out = SITE / "preview" / name
+    if not out.exists() or out.read_bytes() != data:
+        out.write_bytes(data)
+print("wrote site/preview/ (preview runtimes)")
+
 # Every indexable page, with the date its content last changed.
 sources = {
     "": [SITE / "index.html", SITE / "appcast.xml"],

@@ -12,6 +12,9 @@ struct SnippetCollectionCard: View {
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
     var onRestore: (() -> Void)? = nil
+    /// Every collection, for "Move to". The menu item appears only with `onMove`.
+    var moveCandidates: [SnippetCollection] = []
+    var onMove: ((SnippetCollection?) -> Void)? = nil
     var onPermanentDelete: (() -> Void)? = nil
 
     @State private var isHovered = false
@@ -285,10 +288,48 @@ struct SnippetCollectionCard: View {
                 if let onEdit {
                     Button { onEdit() } label: { Label("Edit collection", systemImage: "pencil") }
                 }
+                if let onMove {
+                    CollectionMoveMenu(collection: collection, collections: moveCandidates, onMove: onMove)
+                }
+                Button { SnippetTransferController.shared.exportCollection(collection) } label: {
+                    Label("Export…", systemImage: "square.and.arrow.up")
+                }
+                Button { SnippetTransferController.shared.copyShareLink(snippets: [], collections: [collection]) } label: {
+                    Label("Copy Share Link", systemImage: "link")
+                }
+                Divider()
                 if let onDelete {
                     Button(role: .destructive) { onDelete() } label: { Label("Delete collection", systemImage: "trash") }
                 }
             }
         }
+    }
+}
+
+/// A collection's "Move to" submenu, shared by its card and its sidebar rows:
+/// the top level (when it isn't there already), then every collection it can
+/// go into.
+struct CollectionMoveMenu: View {
+    let collection: SnippetCollection
+    let collections: [SnippetCollection]
+    let onMove: (SnippetCollection?) -> Void
+
+    var body: some View {
+        let targets = collection.moveTargets(among: collections)
+        Menu {
+            if collection.parent != nil {
+                Button { onMove(nil) } label: {
+                    Label("All snippets", systemImage: "square.grid.2x2")
+                }
+            }
+            ForEach(targets) { target in
+                Button { onMove(target) } label: {
+                    Label(target.name, systemImage: target.displayIconName)
+                }
+            }
+        } label: {
+            Label("Move to", systemImage: "folder")
+        }
+        .disabled(collection.parent == nil && targets.isEmpty)
     }
 }
