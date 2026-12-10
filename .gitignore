@@ -32,3 +32,6 @@ ds-bundle/
 # web design-system build output
 web/design-system/node_modules/
 web/design-system/dist/
+
+# Copied from Sources/Snippets/Resources/WebPreview by site/build.py
+site/preview/
