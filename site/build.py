@@ -120,7 +120,7 @@ PAGES = {
                 "commercial use."),
     # Opened from share links: the snippets ride in the URL fragment and are
     # decoded in the browser, so this page never sees them server-side.
-    "share": ("Shared snippets · Snippets",
+    "s": ("Shared snippets · Snippets",
               "Code shared from Snippets for macOS. Read it here, or open it in the app."),
 }
 
@@ -441,7 +441,7 @@ for page, (title, description) in PAGES.items():
     out = SITE / page / "index.html"
     out.parent.mkdir(exist_ok=True)
     # The share page only ever shows someone's link; there is nothing to index.
-    out.write_text(SHELL.format(seo=seo(f"{page}/", title, description, data=data, index=page != "share"),
+    out.write_text(SHELL.format(seo=seo(f"{page}/", title, description, data=data, index=page != "s"),
                                 base="../", favicons=favicons("../"),
                                 header=header("../", page), body=indent(body, "      ")))
     print(f"wrote {out.relative_to(ROOT)}")

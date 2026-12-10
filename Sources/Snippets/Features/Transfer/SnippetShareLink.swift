@@ -1,23 +1,33 @@
 import Compression
+import CryptoKit
 import Foundation
 
-/// Share links: a whole `SnippetArchive`, compressed into the URL itself.
+/// Share links: a `SnippetArchive`, compressed into the URL itself.
 ///
-///     https://snippets.halilbagosi.com/share/#v1.<base64url(deflate(json))>
+///     https://snippets.halilbagosi.com/s/#1.<base64url(deflate(json))>
+///
+/// The JSON is a compact form of the archive (`Payload`), not the export
+/// format: short keys, no dates, no defaults, and collections and connections
+/// referred to by position instead of by UUID. A link's identities are derived
+/// from the link itself, so opening the same link twice finds the snippets it
+/// already imported.
 ///
 /// The payload lives in the fragment, which browsers never send to a server,
 /// so a shared snippet is not uploaded anywhere — the website's share page
 /// decodes it in the visitor's browser, shows the code, and offers
-/// `snippets://share#v1.…` (the same payload) to import it into the app.
+/// `snippets://share#1.…` (the same payload) to import it into the app.
 ///
 /// What a link carries is narrower than an export: no attachments, no
 /// favorites or copy counts, and only the collections that were shared —
 /// never the names of the sender's other collections.
 enum SnippetShareLink {
-    static let webBase = "https://snippets.halilbagosi.com/share/"
+    static let webBase = "https://snippets.halilbagosi.com/s/"
     static let webHost = "snippets.halilbagosi.com"
+    static let webPath = "/s"
     static let appScheme = "snippets"
-    static let payloadPrefix = "v1."
+    /// The payload format's version, then a dot.
+    static let formatVersion = 1
+    static var payloadPrefix: String { "\(formatVersion)." }
     /// A link decompresses to at most this much JSON — a bomb can't do more.
     static let maxDecodedByteCount = 8 * 1024 * 1024
     /// Past this a link is impractical to paste anywhere; export instead.
@@ -72,7 +82,9 @@ enum SnippetShareLink {
     }
 
     static func url(for archive: SnippetArchive) throws -> URL {
-        let json = try archive.encoded(pretty: false)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let json = try encoder.encode(Payload(archive))
         guard let compressed = deflate(json) else { throw LinkError.damaged }
         let link = webBase + "#" + payloadPrefix + base64URL(compressed)
         guard link.count <= maxLinkLength else { throw LinkError.tooLarge }
@@ -87,7 +99,9 @@ enum SnippetShareLink {
     static func isShareLink(_ url: URL) -> Bool {
         switch url.scheme?.lowercased() {
         case appScheme: return true
-        case "https": return url.host()?.lowercased() == webHost && url.path().hasPrefix("/share")
+        case "https":
+            let path = url.path()
+            return url.host()?.lowercased() == webHost && (path == webPath || path.hasPrefix(webPath + "/"))
         default: return false
         }
     }
@@ -97,19 +111,111 @@ enum SnippetShareLink {
         // `fragment` percent-decodes; base64url never needs escaping, so read
         // it raw and tolerate a client that escaped it anyway.
         let fragment = url.fragment(percentEncoded: false) ?? ""
-        guard fragment.hasPrefix(payloadPrefix) else {
-            throw fragment.isEmpty ? LinkError.notAShareLink : LinkError.damaged
+        guard !fragment.isEmpty else { throw LinkError.notAShareLink }
+        guard let dot = fragment.firstIndex(of: "."), let version = Int(fragment[..<dot]) else {
+            throw LinkError.damaged
         }
-        guard let compressed = data(base64URL: String(fragment.dropFirst(payloadPrefix.count))),
+        guard version <= formatVersion else { throw SnippetArchive.ReadError.newerVersion }
+        guard version == formatVersion,
+              let compressed = data(base64URL: String(fragment[fragment.index(after: dot)...])),
               !compressed.isEmpty
         else { throw LinkError.damaged }
         let json = try inflate(compressed)
-        do {
-            return try SnippetArchive.decode(json, maxByteCount: maxDecodedByteCount)
-        } catch let error as SnippetArchive.ReadError where error == .newerVersion {
-            throw error
-        } catch {
-            throw LinkError.damaged
+        guard let payload = try? JSONDecoder().decode(Payload.self, from: json) else { throw LinkError.damaged }
+        return payload.archive(seed: Data(SHA256.hash(data: compressed)), now: .now).sanitized()
+    }
+
+    // MARK: Payload
+
+    /// The archive as a link carries it. Optional fields are left out when
+    /// empty or default; `k` (collections), `r` (connections) and `p`
+    /// (parent) are indexes into the payload's own arrays.
+    struct Payload: Codable, Equatable {
+        var c: [CollectionEntry]?
+        var s: [SnippetEntry]
+
+        struct CollectionEntry: Codable, Equatable {
+            var n: String           // name
+            var h: String           // colour
+            var hd: String?         // dark-mode colour
+            var i: String           // icon
+            var p: Int?             // parent
+        }
+
+        struct SnippetEntry: Codable, Equatable {
+            var t: String                   // title
+            var d: String?                  // description
+            var l: String                   // language
+            var x: String                   // code
+            var k: [Int]?                   // collections
+            var r: [Int]?                   // connections (dependencies)
+            var p: [PreviewParamConfig]?    // preview configs
+            var a: Int?                     // active preview config
+        }
+
+        init(_ archive: SnippetArchive) {
+            let collectionIndex = Dictionary(archive.collections.enumerated().map { ($1.id, $0) },
+                                             uniquingKeysWith: { first, _ in first })
+            let snippetIndex = Dictionary(archive.snippets.enumerated().map { ($1.id, $0) },
+                                          uniquingKeysWith: { first, _ in first })
+            func nonEmpty<T>(_ array: [T]) -> [T]? { array.isEmpty ? nil : array }
+
+            c = nonEmpty(archive.collections.map { record in
+                CollectionEntry(n: record.name, h: record.colorHex, hd: record.colorHexDark, i: record.iconName,
+                           p: record.parentID.flatMap { collectionIndex[$0] })
+            })
+            s = archive.snippets.map { record in
+                SnippetEntry(t: record.title,
+                        d: record.description.isEmpty ? nil : record.description,
+                        l: record.language,
+                        x: record.code,
+                        k: nonEmpty(record.collectionIDs.compactMap { collectionIndex[$0] }),
+                        r: nonEmpty(record.dependencyIDs.compactMap { snippetIndex[$0] }),
+                        p: nonEmpty(record.paramConfigs),
+                        a: record.activeParamConfigID.flatMap { id in record.paramConfigs.firstIndex { $0.id == id } })
+            }
+        }
+
+        /// Rebuilds an archive. Identities come from `seed` (the link's hash),
+        /// so the same link always yields the same ids; an index that points
+        /// nowhere is dropped.
+        func archive(seed: Data, now: Date) -> SnippetArchive {
+            func id(_ kind: UInt8, _ index: Int) -> UUID {
+                var input = seed
+                input.append(kind)
+                withUnsafeBytes(of: UInt64(index).littleEndian) { input.append(contentsOf: $0) }
+                var bytes = Array(SHA256.hash(data: input).prefix(16))
+                bytes[6] = (bytes[6] & 0x0F) | 0x40   // version 4
+                bytes[8] = (bytes[8] & 0x3F) | 0x80   // RFC 4122 variant
+                return NSUUID(uuidBytes: bytes) as UUID
+            }
+            let collectionList = c ?? []
+            let collectionIDs = collectionList.indices.map { id(0, $0) }
+            let snippetIDs = s.indices.map { id(1, $0) }
+            func ids(_ indexes: [Int]?, in all: [UUID]) -> [UUID] {
+                (indexes ?? []).compactMap { all.indices.contains($0) ? all[$0] : nil }
+            }
+
+            return SnippetArchive(
+                exportedAt: now,
+                appVersion: "",
+                collections: collectionList.enumerated().map { index, record in
+                    .init(id: collectionIDs[index], name: record.n, colorHex: record.h, colorHexDark: record.hd,
+                          iconName: record.i, parentID: ids(record.p.map { [$0] }, in: collectionIDs).first,
+                          isFavorite: false, createdAt: now, updatedAt: now)
+                },
+                snippets: s.enumerated().map { index, record in
+                    let configs = record.p ?? []
+                    return .init(id: snippetIDs[index], title: record.t, description: record.d ?? "",
+                                 language: record.l, code: record.x, createdAt: now, updatedAt: now,
+                                 isFavorite: false, copyCount: 0,
+                                 collectionIDs: ids(record.k, in: collectionIDs),
+                                 dependencyIDs: ids(record.r, in: snippetIDs),
+                                 paramConfigs: configs,
+                                 activeParamConfigID: record.a.flatMap { configs.indices.contains($0) ? configs[$0].id : nil },
+                                 media: [])
+                }
+            )
         }
     }
 

@@ -24,15 +24,75 @@ final class SnippetShareLinkTests: XCTestCase {
 
     // MARK: Round trip
 
+    /// What a recipient sees, independent of ids and dates: each snippet's
+    /// content, the collections it's in and the snippets it's connected to.
+    private struct Seen: Equatable {
+        var title, description, language, code: String
+        var collections: [String]
+        var connections: [String]
+    }
+
+    private func seen(_ archive: SnippetArchive) -> [Seen] {
+        let names = Dictionary(uniqueKeysWithValues: archive.collections.map { ($0.id, $0.name) })
+        let titles = Dictionary(uniqueKeysWithValues: archive.snippets.map { ($0.id, $0.title) })
+        return archive.snippets.map {
+            Seen(title: $0.title, description: $0.description, language: $0.language, code: $0.code,
+                 collections: $0.collectionIDs.compactMap { names[$0] },
+                 connections: $0.dependencyIDs.compactMap { titles[$0] })
+        }
+    }
+
     func test_link_roundTripsThroughTheWebURLAndTheAppScheme() throws {
-        let original = archive([collection("Web")], [snippet("A"), snippet("B")])
+        let web = collection("Web")
+        let helper = snippet("helper")
+        let original = archive([web], [snippet("A", collections: [web.id], dependencies: [helper.id]), helper])
         let url = try SnippetShareLink.url(for: original)
-        XCTAssertTrue(url.absoluteString.hasPrefix("https://snippets.halilbagosi.com/share/#v1."))
+        XCTAssertTrue(url.absoluteString.hasPrefix("https://snippets.halilbagosi.com/s/#1."))
         XCTAssertNil(url.query, "the payload must stay in the fragment, which never reaches a server")
-        XCTAssertEqual(try SnippetShareLink.archive(from: url), original)
+        let decoded = try SnippetShareLink.archive(from: url)
+        XCTAssertEqual(seen(decoded), seen(original))
+        XCTAssertEqual(decoded.collections.map(\.name), ["Web"])
 
         let handOff = try XCTUnwrap(URL(string: "snippets://share#" + url.fragment!))
-        XCTAssertEqual(try SnippetShareLink.archive(from: handOff), original)
+        let handedOff = try SnippetShareLink.archive(from: handOff)
+        XCTAssertEqual(seen(handedOff), seen(decoded))
+        XCTAssertEqual(handedOff.snippets.map(\.id), decoded.snippets.map(\.id))
+    }
+
+    func test_link_keepsSubcollectionsAndPreviewConfigs() throws {
+        let top = collection("Shaders")
+        let child = collection("Noise", parent: top.id)
+        var a = snippet("A", collections: [child.id])
+        let config = PreviewParamConfig(id: UUID(), name: "Warm", values: [:], isDefault: false)
+        a.paramConfigs = [config]
+        a.activeParamConfigID = config.id
+        let decoded = try SnippetShareLink.archive(from: SnippetShareLink.url(for: archive([top, child], [a])))
+        let decodedTop = try XCTUnwrap(decoded.collections.first { $0.name == "Shaders" })
+        XCTAssertEqual(decoded.collections.first { $0.name == "Noise" }?.parentID, decodedTop.id)
+        XCTAssertEqual(decoded.snippets.first?.paramConfigs.map(\.name), ["Warm"])
+        XCTAssertEqual(decoded.snippets.first?.activeParamConfigID, config.id)
+    }
+
+    func test_sameLink_givesTheSameIdentities_soReopeningItFindsTheImport() throws {
+        let url = try SnippetShareLink.url(for: archive([collection("Web")], [snippet("A"), snippet("B")]))
+        let first = try SnippetShareLink.archive(from: url)
+        let second = try SnippetShareLink.archive(from: url)
+        XCTAssertEqual(first.snippets.map(\.id), second.snippets.map(\.id))
+        XCTAssertEqual(first.collections.map(\.id), second.collections.map(\.id))
+        XCTAssertEqual(Set(first.snippets.map(\.id)).count, 2)
+
+        let other = try SnippetShareLink.archive(from: SnippetShareLink.url(for: archive([], [snippet("C")])))
+        XCTAssertTrue(Set(other.snippets.map(\.id)).isDisjoint(with: first.snippets.map(\.id)))
+    }
+
+    func test_link_isMuchShorterThanTheExportFormat() throws {
+        let web = collection("Web")
+        let snippets = (0..<4).map { snippet("Snippet \($0)", collections: [web.id]) }
+        let original = archive([web], snippets)
+        let exportSized = try SnippetShareLink.deflate(original.encoded(pretty: false))!.count
+        let url = try SnippetShareLink.url(for: original)
+        let payload = try XCTUnwrap(SnippetShareLink.data(base64URL: String(url.fragment!.dropFirst(2))))
+        XCTAssertLessThan(payload.count, exportSized / 2)
     }
 
     func test_link_compressesRepetitiveCode() throws {
@@ -53,10 +113,12 @@ final class SnippetShareLinkTests: XCTestCase {
     // MARK: Reading
 
     func test_isShareLink_acceptsOnlyTheSharePageAndTheAppScheme() {
-        XCTAssertTrue(SnippetShareLink.isShareLink(URL(string: "https://snippets.halilbagosi.com/share/#v1.x")!))
-        XCTAssertTrue(SnippetShareLink.isShareLink(URL(string: "snippets://share#v1.x")!))
-        XCTAssertFalse(SnippetShareLink.isShareLink(URL(string: "https://snippets.halilbagosi.com/support/#v1.x")!))
-        XCTAssertFalse(SnippetShareLink.isShareLink(URL(string: "https://evil.example/share/#v1.x")!))
+        XCTAssertTrue(SnippetShareLink.isShareLink(URL(string: "https://snippets.halilbagosi.com/s/#1.x")!))
+        XCTAssertTrue(SnippetShareLink.isShareLink(URL(string: "https://snippets.halilbagosi.com/s#1.x")!))
+        XCTAssertTrue(SnippetShareLink.isShareLink(URL(string: "snippets://share#1.x")!))
+        XCTAssertFalse(SnippetShareLink.isShareLink(URL(string: "https://snippets.halilbagosi.com/support/#1.x")!))
+        XCTAssertFalse(SnippetShareLink.isShareLink(URL(string: "https://snippets.halilbagosi.com/swift/#1.x")!))
+        XCTAssertFalse(SnippetShareLink.isShareLink(URL(string: "https://evil.example/s/#1.x")!))
         XCTAssertFalse(SnippetShareLink.isShareLink(URL(fileURLWithPath: "/tmp/a.snippets")))
     }
 
@@ -66,14 +128,31 @@ final class SnippetShareLinkTests: XCTestCase {
                 return error as? SnippetShareLink.LinkError
             }
         }
-        XCTAssertEqual(error("https://snippets.halilbagosi.com/share/"), .notAShareLink)
-        XCTAssertEqual(error("https://snippets.halilbagosi.com/share/#v9.abc"), .damaged)
-        XCTAssertEqual(error("https://snippets.halilbagosi.com/share/#v1.@@@@"), .damaged)
-        XCTAssertEqual(error("https://snippets.halilbagosi.com/share/#v1.AAAA"), .damaged)
-        // Valid DEFLATE of something that isn't an archive.
+        let base = "https://snippets.halilbagosi.com/s/"
+        XCTAssertEqual(error(base), .notAShareLink)
+        XCTAssertEqual(error(base + "#v1.abc"), .damaged)
+        XCTAssertEqual(error(base + "#1.@@@@"), .damaged)
+        XCTAssertEqual(error(base + "#1.AAAA"), .damaged)
+        // Valid DEFLATE of something that isn't a payload.
         let notJSON = SnippetShareLink.base64URL(SnippetShareLink.deflate(Data("hello".utf8))!)
-        XCTAssertEqual(error("https://snippets.halilbagosi.com/share/#v1." + notJSON), .damaged)
-        XCTAssertEqual(error("https://example.com/share/#v1." + notJSON), .notAShareLink)
+        XCTAssertEqual(error(base + "#1." + notJSON), .damaged)
+        XCTAssertEqual(error("https://example.com/s/#1." + notJSON), .notAShareLink)
+    }
+
+    func test_linkFromANewerFormat_saysSo() {
+        XCTAssertThrowsError(try SnippetShareLink.archive(from: URL(string: "https://snippets.halilbagosi.com/s/#2.AAAA")!)) {
+            XCTAssertEqual($0 as? SnippetArchive.ReadError, .newerVersion)
+        }
+    }
+
+    func test_indexesThatPointNowhere_areDropped() throws {
+        let json = Data(##"{"c":[{"n":"Web","h":"#FFF","i":"folder","p":7}],"s":[{"t":"A","l":"JavaScript","x":"a","k":[0,5,-1],"r":[3],"a":2}]}"##.utf8)
+        let link = "https://snippets.halilbagosi.com/s/#1." + SnippetShareLink.base64URL(SnippetShareLink.deflate(json)!)
+        let decoded = try SnippetShareLink.archive(from: URL(string: link)!)
+        XCTAssertNil(decoded.collections.first?.parentID)
+        XCTAssertEqual(decoded.snippets.first?.collectionIDs, decoded.collections.map(\.id))
+        XCTAssertEqual(decoded.snippets.first?.dependencyIDs, [])
+        XCTAssertNil(decoded.snippets.first?.activeParamConfigID)
     }
 
     func test_truncatedLink_isDamaged() throws {
@@ -84,7 +163,7 @@ final class SnippetShareLinkTests: XCTestCase {
 
     func test_decompressionBomb_isRefused() {
         let bomb = SnippetShareLink.deflate(Data(count: SnippetShareLink.maxDecodedByteCount + 1))!
-        let link = "https://snippets.halilbagosi.com/share/#v1." + SnippetShareLink.base64URL(bomb)
+        let link = "https://snippets.halilbagosi.com/s/#1." + SnippetShareLink.base64URL(bomb)
         XCTAssertThrowsError(try SnippetShareLink.archive(from: URL(string: link)!)) {
             XCTAssertEqual($0 as? SnippetShareLink.LinkError, .tooLarge)
         }
@@ -164,12 +243,11 @@ final class SnippetShareArchiveTests: XCTestCase {
         XCTAssertTrue(archive.collections.isEmpty)
         XCTAssertTrue(archive.snippets.allSatisfy { $0.media.isEmpty })
         XCTAssertTrue(leftOut)
-        // And it survives the link.
-        // (JSON dates keep milliseconds, so compare content, not timestamps.)
+        // And the connection survives the link.
         let decoded = try SnippetShareLink.archive(from: SnippetShareLink.url(for: archive))
-        XCTAssertEqual(decoded.snippets.map(\.id), archive.snippets.map(\.id))
         XCTAssertEqual(decoded.snippets.map(\.code), archive.snippets.map(\.code))
-        XCTAssertEqual(decoded.snippets.map(\.dependencyIDs), archive.snippets.map(\.dependencyIDs))
+        let decodedHelper = try XCTUnwrap(decoded.snippets.first { $0.title == "quad.vert" })
+        XCTAssertEqual(decoded.snippets.first { $0.title == "main.js" }?.dependencyIDs, [decodedHelper.id])
     }
 
     func test_sharingACollection_bringsItsSubtreeTopLevel() throws {
