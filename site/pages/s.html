@@ -102,29 +102,39 @@ Snippets asks before it imports anything, and nothing runs until you run a previ
     return SnippetPreview.document(linked, flavor, look, runtime);
   }
 
-  function previewButton(card, anchor, linked, flavor) {
+  // Like the app's code | preview toggle: the preview takes the code's
+  // place, at the code's height so the page doesn't jump, and the code
+  // comes back when it's toggled off. The frame is dropped then, so a
+  // shader doesn't keep running out of sight; the built document is kept
+  // and the next toggle is instant.
+  function previewToggle(pre, linked, flavor) {
     var button = el("button", "btn btn-glass", "preview");
     button.type = "button";
-    var frame = null;
+    button.setAttribute("aria-pressed", "false");
+    var frame = null, html = null;
     button.addEventListener("click", async function () {
       if (frame) {
         frame.remove(); frame = null;
+        pre.hidden = false;
         button.textContent = "preview";
+        button.setAttribute("aria-pressed", "false");
         return;
       }
       button.disabled = true;
       button.textContent = "loading…";
       try {
-        var html = await previewDocument(linked, flavor);
+        if (html === null) html = await previewDocument(linked, flavor);
         frame = el("div", "share-preview");
+        frame.style.height = Math.max(pre.offsetHeight, 320) + "px";
         var iframe = document.createElement("iframe");
         iframe.setAttribute("sandbox", "allow-scripts");
         iframe.setAttribute("title", "Preview");
-        iframe.setAttribute("loading", "lazy");
         iframe.srcdoc = html;
         frame.appendChild(iframe);
-        card.insertBefore(frame, anchor.nextSibling);
-        button.textContent = "hide preview";
+        pre.parentNode.insertBefore(frame, pre.nextSibling);
+        pre.hidden = true;
+        button.textContent = "code";
+        button.setAttribute("aria-pressed", "true");
       } catch (e) {
         button.textContent = "preview failed";
         setTimeout(function () { button.textContent = "preview"; }, 2500);
@@ -138,15 +148,18 @@ Snippets asks before it imports anything, and nothing runs until you run a previ
   function snippetCard(s) {
     var card = el("article", "card glass share-snippet");
     var head = el("div", "share-snippet-head");
-    head.appendChild(el("h3", "", s.title || "Untitled"));
-    head.appendChild(el("span", "share-lang", String(s.language || "")));
+    var name = el("div", "share-snippet-name");
+    name.appendChild(el("h3", "", s.title || "Untitled"));
+    name.appendChild(el("span", "share-lang", String(s.language || "")));
+    head.appendChild(name);
+    var tools = el("div", "share-tools");
+    head.appendChild(tools);
     card.appendChild(head);
     if (s.description) card.appendChild(el("p", "share-desc", s.description));
     var pre = el("pre", "share-code");
     pre.appendChild(el("code", "", String(s.code || "")));
     card.appendChild(pre);
-    var tools = el("div", "share-tools");
-    if (s.preview) tools.appendChild(previewButton(card, pre, s.preview.linked, s.preview.flavor));
+    if (s.preview) tools.appendChild(previewToggle(pre, s.preview.linked, s.preview.flavor));
     var copy = el("button", "btn btn-glass", "copy");
     copy.type = "button";
     copy.addEventListener("click", function () {
@@ -156,7 +169,6 @@ Snippets asks before it imports anything, and nothing runs until you run a previ
       });
     });
     tools.appendChild(copy);
-    card.appendChild(tools);
     return card;
   }
 
