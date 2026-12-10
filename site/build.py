@@ -118,6 +118,10 @@ PAGES = {
     "license": ("License Agreement · Snippets for Mac",
                 "The end user licence agreement for Snippets for macOS: free for personal and "
                 "commercial use."),
+    # Opened from share links: the snippets ride in the URL fragment and are
+    # decoded in the browser, so this page never sees them server-side.
+    "s": ("Shared snippets · Snippets",
+              "Code shared from Snippets for macOS. Read it here, or open it in the app."),
 }
 
 # Guides, in the order the index and the home page list them:
@@ -435,7 +439,9 @@ for page, (title, description) in PAGES.items():
     body = license_body() if page == "license" else (SITE / "pages" / f"{page}.html").read_text().rstrip()
     data = faq_data(body) if page == "support" else None
     out = SITE / page / "index.html"
-    out.write_text(SHELL.format(seo=seo(f"{page}/", title, description, data=data),
+    out.parent.mkdir(exist_ok=True)
+    # The share page only ever shows someone's link; there is nothing to index.
+    out.write_text(SHELL.format(seo=seo(f"{page}/", title, description, data=data, index=page != "s"),
                                 base="../", favicons=favicons("../"),
                                 header=header("../", page), body=indent(body, "      ")))
     print(f"wrote {out.relative_to(ROOT)}")

@@ -8,6 +8,17 @@
 	<string>TzhjW7NVf83y5fbawjC7AZC6Dbjml8ERalpNm8o8uEI=</string>
 	<key>SUEnableSystemProfiling</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.halilbagosi.snippets.share</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>snippets</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleIconFile</key>
 	<string>SnippetsIcon</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

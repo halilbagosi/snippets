@@ -535,6 +535,7 @@ struct ContentView: View {
         // The card stays on stage through its close, after the selection
         // has already gone.
         let isClosing = selectedSnippetID == nil
+        let background = appearanceSettings.galleryBackground
         // Read inside the stage's view graph, so expanding animates the
         // card's chrome and contents along with its frame.
         return StageExpansionReader(layout: stageLayout) { expanded in
@@ -570,17 +571,22 @@ struct ContentView: View {
                 }
             }
             .disabled(isEditorOpen)
-            // The sheets' card surface — thin material, rim and shadow — in
-            // the card's current radius, which grows with an expanded preview.
-            // Tinted with the language colour, like a gallery card on hover.
-            // Closing, the tint drains while the card shrinks, so it is gone
-            // by the time the card cross-fades into the untinted gallery
-            // card — rather than snapping off in that short hand-over.
+            // The sheets' card surface — rim and shadow — in the card's
+            // current radius, which grows with an expanded preview. Its fill
+            // follows the gallery background: Focused Mode keeps the solid,
+            // untinted surface; Clear Mode the untinted thin material; the
+            // gradient tints the material with the language colour, like a
+            // gallery card on hover. Closing, that tint drains while the card
+            // shrinks, so it is gone by the time the card cross-fades into
+            // the untinted gallery card — rather than snapping off in that
+            // short hand-over.
             .dsSheetCard(
                 cornerRadius: radius,
-                tint: theme.accentColor(for: snippet.language).saturation(10)
-                    .opacity(isClosing ? 0 : 1),
-                tintAnimation: isClosing ? closingTintAnimation : DSToken.Motion.hover
+                tint: background == .animated
+                    ? theme.accentColor(for: snippet.language).saturation(10).opacity(isClosing ? 0 : 1)
+                    : nil,
+                tintAnimation: isClosing ? closingTintAnimation : DSToken.Motion.hover,
+                opaque: background == .focused
             )
             // Under the edit sheet the card is backdrop like the rest of the
             // window, so it takes the same blur.
@@ -1918,10 +1924,19 @@ struct ContentView: View {
         saveOrToast(modelContext)
         
         if editingCollection == nil {
-            selectedCollectionID = collection.persistentModelID
-            sidebarSelectionContext = .collection(collection.persistentModelID)
+            // A new collection lands in the gallery, not inside itself: show
+            // All Snippets (where it appears as a card) and reveal it in the
+            // sidebar. Bare mutations — a gallery-wide withAnimation fights
+            // the grid's own reflow animation.
+            selectedSnippetID = nil
+            selectedCollectionID = nil
+            sidebarSelectionContext = .allSnippets
             isLibrarySectionExpanded = true
-            expandedCollections.insert(collection.persistentModelID)
+            var ancestor = collection.parent
+            while let next = ancestor {
+                expandedCollections.insert(next.persistentModelID)
+                ancestor = next.parent
+            }
         }
     }
 

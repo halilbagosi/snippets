@@ -487,6 +487,8 @@ struct SnippetEditorView: View {
         case .html: return entry == .css ? "used as the preview markup" : "prepended as markup"
         case .javascript, .typescript, .react: return "runs before this snippet"
         case .swift: return "compiled together with this snippet"
+        case .glsl where entry != .glsl: return "available to scripts as a shader"
+        case .glsl where WebPreviewHTMLBuilder.isVertexShader(snippet.code): return "used as the vertex shader"
         case .glsl, .metal: return "concatenated into the shader"
         default: return "included in the preview"
         }

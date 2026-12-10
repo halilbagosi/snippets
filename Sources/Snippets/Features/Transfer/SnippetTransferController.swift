@@ -148,6 +148,72 @@ final class SnippetTransferController {
         return (cleaned.isEmpty ? "Snippets" : cleaned) + ".snippets"
     }
 
+    // MARK: Share links
+
+    /// Copies a share link (see `SnippetShareLink`) for `snippets` — with the
+    /// snippets they're connected to, so a multi-file project still runs —
+    /// and for `collections`, whole.
+    func copyShareLink(snippets: [Snippet], collections: [SnippetCollection] = []) {
+        let liveSnippets = snippets.filter { !$0.isDeleted }
+        let liveCollections = collections.filter { !$0.isDeleted }
+        guard !liveSnippets.isEmpty || !liveCollections.isEmpty else {
+            notice = Notice(message: "Nothing to share")
+            return
+        }
+        let (archive, leftOutAttachments) = Self.shareArchive(
+            snippets: liveSnippets, collections: liveCollections, appVersion: appVersion
+        )
+        do {
+            try context.save()   // keeps any uuid the exporter just assigned
+            let url = try SnippetShareLink.url(for: archive)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            notice = Notice(message: Self.shareMessage(snippetCount: archive.snippets.count,
+                                                       collectionCount: archive.collections.count,
+                                                       leftOutAttachments: leftOutAttachments))
+        } catch {
+            report(error, doing: "share")
+        }
+    }
+
+    /// What a link for this selection carries, and whether attachments had
+    /// to be left behind. Assigns missing uuids; the caller saves.
+    static func shareArchive(
+        snippets: [Snippet], collections: [SnippetCollection], appVersion: String
+    ) -> (archive: SnippetArchive, leftOutAttachments: Bool) {
+        let withConnections = snippets + snippets.flatMap(\.connectedClosure)
+        let full = SnippetExporter.archive(snippets: withConnections, collections: collections,
+                                           appVersion: appVersion) { _ in nil }
+        let archive = SnippetShareLink.shareable(
+            full, sharedCollectionIDs: Set(collections.compactMap(\.uuid))
+        )
+        let included = Set(archive.snippets.map(\.id))
+        func subtreeSnippets(_ collection: SnippetCollection) -> [Snippet] {
+            collection.snippets + collection.children.flatMap(subtreeSnippets)
+        }
+        let leftOutAttachments = (withConnections + collections.flatMap(subtreeSnippets)).contains {
+            $0.uuid.map(included.contains) == true && !$0.mediaItems.isEmpty
+        }
+        return (archive, leftOutAttachments)
+    }
+
+    /// "Share link copied · 3 snippets", plus a note when attachments were
+    /// left behind (links never carry them).
+    static func shareMessage(snippetCount: Int, collectionCount: Int, leftOutAttachments: Bool) -> String {
+        var message = "Share link copied · \(snippetCount) \(snippetCount == 1 ? "snippet" : "snippets")"
+        if collectionCount > 0 {
+            message += " in \(collectionCount) \(collectionCount == 1 ? "collection" : "collections")"
+        }
+        if leftOutAttachments { message += " · attachments not included" }
+        return message
+    }
+
+    /// A share link opened from the website or pasted into the app. Always
+    /// asks first: the code comes from someone else.
+    func importShareLink(_ url: URL) {
+        importFile(at: url, confirmFirst: true)
+    }
+
     // MARK: Import
 
     func importWithPanel() {
@@ -184,7 +250,8 @@ final class SnippetTransferController {
         do {
             let archive = try await Self.loadArchive(from: url)
             if item.needsConfirmation, !archive.snippets.isEmpty || !archive.collections.isEmpty {
-                guard await confirmImport(archive, fileName: url.lastPathComponent) else {
+                let isLink = SnippetShareLink.isShareLink(url)
+                guard await confirmImport(archive, fileName: isLink ? nil : url.lastPathComponent) else {
                     notice = Notice(message: "Import cancelled")
                     return
                 }
@@ -206,22 +273,23 @@ final class SnippetTransferController {
     /// "Import 12 snippets from “Team Utils.snippets”?" The file name is
     /// attacker-chosen text shown in a dialog, so control characters are
     /// removed and it is cut to 60 characters.
-    static func importConfirmationTitle(snippetCount: Int, collectionCount: Int, fileName: String) -> String {
+    static func importConfirmationTitle(snippetCount: Int, collectionCount: Int, fileName: String?) -> String {
+        let what = snippetCount == 0 && collectionCount > 0
+            ? "\(collectionCount) \(collectionCount == 1 ? "collection" : "collections")"
+            : "\(snippetCount) \(snippetCount == 1 ? "snippet" : "snippets")"
+        guard let fileName else { return "Import \(what) from a share link?" }
         var name = String(String.UnicodeScalarView(
             fileName.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
         ))
         if name.count > 60 { name = String(name.prefix(60)) + "…" }
-        let what = snippetCount == 0 && collectionCount > 0
-            ? "\(collectionCount) \(collectionCount == 1 ? "collection" : "collections")"
-            : "\(snippetCount) \(snippetCount == 1 ? "snippet" : "snippets")"
         return "Import \(what) from “\(name)”?"
     }
 
     static let importConfirmationDetail =
-        "These snippets come from a file, not from you. Importing only adds them to your library — "
+        "These snippets come from someone else, not from you. Importing only adds them to your library — "
         + "nothing runs until you open a snippet and its preview runs. Read code you didn’t write before running it."
 
-    private func confirmImport(_ archive: SnippetArchive, fileName: String) async -> Bool {
+    private func confirmImport(_ archive: SnippetArchive, fileName: String?) async -> Bool {
         let alert = NSAlert()
         alert.messageText = Self.importConfirmationTitle(snippetCount: archive.snippets.count,
                                                          collectionCount: archive.collections.count,
@@ -243,6 +311,7 @@ final class SnippetTransferController {
     /// hundreds of MB, and decoding it on main would freeze the UI.
     @concurrent
     private nonisolated static func loadArchive(from url: URL) async throws -> SnippetArchive {
+        if SnippetShareLink.isShareLink(url) { return try SnippetShareLink.archive(from: url) }
         // Files opened from Finder arrive security-scoped in the sandbox.
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -300,7 +369,11 @@ final class SnippetTransferController {
     private func report(_ error: Error, doing action: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = action == "import" ? "Couldn't import snippets" : "Couldn't export snippets"
+        alert.messageText = switch action {
+        case "import": "Couldn't import snippets"
+        case "share": "Couldn't make a share link"
+        default: "Couldn't export snippets"
+        }
         // Both failure paths are all-or-nothing: a bad file is rejected before
         // anything is written, and a failed apply rolls itself back.
         alert.informativeText = action == "import"

@@ -152,9 +152,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// here rather than with `onOpenURL`, which only delivers the first file of
     /// a multi-file open; every URL is queued. The main window's
     /// `handlesExternalEvents` is what gives a cold launch its window.
+    /// Share links arrive here too: the website's share page hands its
+    /// payload over as `snippets://share#1.…`.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.pathExtension.lowercased() == "snippets" {
-            SnippetTransferController.shared.importFile(at: url, confirmFirst: true)
+        for url in urls {
+            if SnippetShareLink.isShareLink(url) {
+                SnippetTransferController.shared.importShareLink(url)
+            } else if url.isFileURL, url.pathExtension.lowercased() == "snippets" {
+                SnippetTransferController.shared.importFile(at: url, confirmFirst: true)
+            }
         }
     }
 
