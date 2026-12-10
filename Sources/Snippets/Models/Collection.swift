@@ -36,6 +36,21 @@ final class SnippetCollection {
         deletedAt != nil
     }
 
+    /// Where "Move to" can put this collection: any live collection in `all`
+    /// except itself, its own subcollections (that would make a cycle) and the
+    /// parent it is already in, sorted by name. Moving to the top level is
+    /// offered separately, when the collection has a parent.
+    func moveTargets(among all: [SnippetCollection]) -> [SnippetCollection] {
+        let excluded = allDescendantIDs
+        return all
+            .filter { target in
+                !target.isDeleted
+                    && !excluded.contains(target.persistentModelID)
+                    && target.persistentModelID != parent?.persistentModelID
+            }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     /// Live snippets in this collection and its live subcollections, each
     /// counted once. A trashed subcollection keeps its parent link, so it is
     /// skipped explicitly — its snippets are in Recently Deleted, not here.

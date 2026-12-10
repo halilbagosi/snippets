@@ -336,12 +336,19 @@ struct CollectionEditorSheet: View {
     }
 
     /// The symbol browser's icons are 34pt circles, `symbolPadding` in from
-    /// its edges; its corners are concentric with them.
+    /// its edges. It is the sheet's last section, so its bottom corners sit
+    /// `DSSheet.contentInset` inside the sheet's and are concentric with
+    /// those (`DSSheet.panelRadius`); its top corners, under section titles,
+    /// stay concentric with the icons.
     private static let symbolButtonSize: CGFloat = 34
     private static let symbolPadding: CGFloat = 12
-    private static var symbolBrowserShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: DSSheet.concentricRadius(padding: symbolPadding, around: symbolButtonSize),
+    private static var symbolBrowserShape: UnevenRoundedRectangle {
+        let top = DSSheet.concentricRadius(padding: symbolPadding, around: symbolButtonSize)
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top,
+            bottomLeadingRadius: DSSheet.panelRadius,
+            bottomTrailingRadius: DSSheet.panelRadius,
+            topTrailingRadius: top,
             style: .continuous
         )
     }
