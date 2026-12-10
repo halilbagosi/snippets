@@ -171,6 +171,14 @@ final class MCPDispatcher {
         title it was saved under. If editing is off, say how to turn it on and retry \
         once they have; never save the code any other way, such as writing a file.
 
+        Helpers are connections: when the code being saved relies on other code — a \
+        helper function, a companion stylesheet, a shader stage, a component it \
+        renders — save each helper as its own snippet (or find the one already in the \
+        library) and connect it instead of pasting it into the main snippet's code. \
+        Save helpers first, then pass their ids as create_snippet's connections; for \
+        snippets that already exist, call connect_snippets. Connected helpers come \
+        back first from use_snippet and run with the snippet in the app's preview.
+
         Collections: when the user asks for a new collection or subcollection, or \
         names one to save into that doesn't exist yet, call create_collection (pass \
         parent for a subcollection), then use the returned id as create_snippet's \

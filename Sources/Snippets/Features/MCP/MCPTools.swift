@@ -34,6 +34,7 @@ final class SnippetMCPTools: MCPToolProvider {
         case "create_snippet": return try create(arguments)
         case "update_snippet": return try update(arguments)
         case "create_collection": return try createCollection(arguments)
+        case "connect_snippets": return try connect(arguments)
         default: throw MCPToolError.invalidArguments("Unknown tool: \(name)")
         }
     }
@@ -116,12 +117,17 @@ final class SnippetMCPTools: MCPToolProvider {
         let language = try string(a, "language").map { try Self.canonicalLanguage($0) }
             ?? fenceLanguage ?? LanguageDetector.detect(code: code).rawValue
         let collectionID = try string(a, "collection").map { try collectionUUID($0) }
+        let connections = try snippets(a, "connections")
 
         do {
             let snippet = try CreateSnippetIntent.execute(
                 title: title, code: code, language: language, collectionID: collectionID,
-                in: context, description: description ?? ""
+                in: context, description: description ?? "", dependencies: connections
             )
+            // The new snippet makes its helpers siblings of each other, so
+            // their previews now run each other's code.
+            var seen = Set<UUID>()
+            connections.flatMap(\.uuidsRunningThisCode).filter { seen.insert($0).inserted }.forEach(forgetTrust)
             return detail(snippet)
         } catch {
             // Don't leave the inserted row behind for some later save to commit.
@@ -196,6 +202,47 @@ final class SnippetMCPTools: MCPToolProvider {
         return detail(snippet)
     }
 
+    /// Adds and removes a snippet's connections (the helpers it uses). Adding
+    /// one it already has, or removing one it doesn't, changes nothing.
+    private func connect(_ a: [String: JSONValue]) throws -> JSONValue {
+        guard editsAllowed() else { throw MCPToolError.failed(Self.editsOffMessage) }
+        let snippet = try snippet(a)
+        let added = try snippets(a, "add")
+        let removed = try snippets(a, "remove")
+        guard !added.isEmpty || !removed.isEmpty else {
+            throw MCPToolError.invalidArguments("Give add or remove: the ids of the snippets to connect or disconnect.")
+        }
+        let selfID = snippet.persistentModelID
+        guard !(added + removed).contains(where: { $0.persistentModelID == selfID }) else {
+            throw MCPToolError.invalidArguments("A snippet can't be connected to itself.")
+        }
+        let removedIDs = Set(removed.map(\.persistentModelID))
+        guard !added.contains(where: { removedIDs.contains($0.persistentModelID) }) else {
+            throw MCPToolError.invalidArguments("The same snippet can't be in both add and remove.")
+        }
+
+        let currentIDs = Set(snippet.dependencies.map(\.persistentModelID))
+        let reallyRemoved = removed.filter { currentIDs.contains($0.persistentModelID) }
+        let reallyAdded = added.filter { !currentIDs.contains($0.persistentModelID) }
+        guard !reallyAdded.isEmpty || !reallyRemoved.isEmpty else { return detail(snippet) }
+
+        // What runs whose code changes both ways: take who ran a removed
+        // helper before it goes, and who runs an added one after it lands.
+        var distrusted = snippet.uuidsRunningThisCode + reallyRemoved.flatMap(\.uuidsRunningThisCode)
+        snippet.dependencies = snippet.dependencies.filter { !removedIDs.contains($0.persistentModelID) } + reallyAdded
+        snippet.updatedAt = .now
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        distrusted += reallyAdded.flatMap(\.uuidsRunningThisCode)
+        var seen = Set<UUID>()
+        distrusted.filter { seen.insert($0).inserted }.forEach(forgetTrust)
+        return detail(snippet)
+    }
+
     /// Preview approvals are keyed on the snippet, so they'd outlive the code
     /// the user approved. Its code also runs inside its dependents' combined
     /// previews, so theirs go too, at any depth — the same rule as replacing on import.
@@ -266,6 +313,20 @@ final class SnippetMCPTools: MCPToolProvider {
             throw MCPToolError.failed("No snippet with id \(raw).")
         }
         return snippet
+    }
+
+    /// Live snippets named by an optional array of ids, in order, each once.
+    private func snippets(_ a: [String: JSONValue], _ key: String) throws -> [Snippet] {
+        guard let value = a[key], value != .null else { return [] }
+        guard let items = value.arrayValue else {
+            throw MCPToolError.invalidArguments("\(key) must be an array of snippet ids")
+        }
+        var result: [Snippet] = []
+        for item in items {
+            let found = try snippet(["id": item])
+            if !result.contains(where: { $0.persistentModelID == found.persistentModelID }) { result.append(found) }
+        }
+        return result
     }
 
     /// A live collection by uuid or, failing that, by case-insensitive name.
@@ -343,6 +404,9 @@ final class SnippetMCPTools: MCPToolProvider {
         "type": "string",
         "description": "Exactly the code the user pointed at, verbatim with its indentation. No Markdown fences, line numbers or commentary.",
     ]
+    private static func connectionsProperty(_ description: String) -> JSONValue {
+        ["type": "array", "items": idProperty, "description": .string(description)]
+    }
     private static let languageEnum: JSONValue = .array(writableLanguages.map(JSONValue.string))
 
     static let definitions: [MCPTool] = [
@@ -382,8 +446,10 @@ final class SnippetMCPTools: MCPToolProvider {
                 Save code to the user's snippet library. Use when the user asks you to save, keep or snip code \
                 as a snippet: pass exactly the portion they pointed at — a function, a selection, a range of \
                 lines — copied verbatim, plus a short title, the language and a one-sentence description. \
-                Call it once per snippet, then tell the user the title it was saved under. To change a snippet \
-                that already exists, use update_snippet instead. Requires the user to allow agent edits in \
+                Call it once per snippet, then tell the user the title it was saved under. If the code relies on \
+                helpers (functions, a stylesheet, a shader, a component it renders), save each helper as its own \
+                snippet first — or find the existing one — and pass their ids as connections rather than pasting \
+                them into this code. To change a snippet that already exists, use update_snippet instead. Requires the user to allow agent edits in \
                 Snippets ▸ Settings ▸ Agents; if that's off, nothing is saved — ask them to turn it on, then retry.
                 """,
             inputSchema: [
@@ -394,6 +460,7 @@ final class SnippetMCPTools: MCPToolProvider {
                     "language": ["type": "string", "enum": languageEnum, "description": "Detected from the code when omitted."],
                     "description": ["type": "string", "description": "One sentence on what the code is for."],
                     "collection": ["type": "string", "description": "Only when the user names one: an existing collection's name or id."],
+                    "connections": connectionsProperty("The helpers this code uses: ids of snippets already in the library (create_snippet or find_snippets returns them)."),
                 ],
                 "required": ["title", "code"],
                 "additionalProperties": false,
@@ -410,6 +477,27 @@ final class SnippetMCPTools: MCPToolProvider {
                     "code": codeProperty,
                     "language": ["type": "string", "enum": languageEnum],
                     "description": ["type": "string"],
+                ],
+                "required": ["id"],
+                "additionalProperties": false,
+            ]
+        ),
+        MCPTool(
+            name: "connect_snippets",
+            description: """
+                Connect a snippet to the helpers it uses, or disconnect them. A connection says "this snippet \
+                needs that one": use_snippet hands out helpers first, and the app's live preview runs them \
+                together (a component with its stylesheet, a page with its script, a shader with its vertex \
+                stage). Pass add and/or remove with the helpers' ids; other connections stay as they are. Use \
+                when the user asks to connect or link snippets, or after saving a helper for a snippet that \
+                already exists. Requires the user to allow agent edits in Snippets ▸ Settings ▸ Agents.
+                """,
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "id": ["type": "string", "description": "The snippet that uses the helpers: an id from find_snippets."],
+                    "add": connectionsProperty("Ids of helper snippets to connect."),
+                    "remove": connectionsProperty("Ids of connected helper snippets to disconnect."),
                 ],
                 "required": ["id"],
                 "additionalProperties": false,
@@ -458,7 +546,9 @@ final class SnippetMCPTools: MCPToolProvider {
                     "1. Find that exact code. If it's in a file, read it rather than retyping it; if you can't tell which code I mean, ask me.",
                     "2. Call create_snippet once, with code copied verbatim (indentation intact, no Markdown fences or line numbers), "
                         + (title.isEmpty ? "a short descriptive title" : "the title \"\(title)\"")
-                        + ", its language and a one-sentence description.",
+                        + ", its language and a one-sentence description. If it relies on helper code (functions, a stylesheet, "
+                        + "a shader, a component it renders), save each helper as its own snippet first, or find it with "
+                        + "find_snippets, and pass their ids as connections.",
                 ]
                 if !collection.isEmpty {
                     lines.append("3. File it in the collection \"\(collection)\" (list_collections has the names); if there's no such collection, save it without one and tell me.")
