@@ -178,14 +178,22 @@ private struct DSSheetCardModifier: ViewModifier {
     let tint: Color?
     /// How a change of `tint` animates.
     let tintAnimation: Animation
+    /// Fills the card with the theme's solid surface instead of the thin
+    /// material, so nothing behind it shows through.
+    let opaque: Bool
 
     func body(content: Content) -> some View {
         let theme = Theme.current(colorScheme)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .background {
-                shape
-                    .fill(.thinMaterial)
+                Group {
+                    if opaque {
+                        shape.fill(theme.surface)
+                    } else {
+                        shape.fill(.thinMaterial)
+                    }
+                }
                     .overlay {
                         if let tint {
                             shape.fill(tint.opacity(colorScheme == .dark ? 0.13 : 0.09))
@@ -341,12 +349,14 @@ extension View {
     /// detail card's concentric radius, or in `cornerRadius` for a card whose
     /// corners change (the detail card with its preview expanded). `tint`
     /// colours the material the way a gallery card's hover does, and changes
-    /// to it animate with `tintAnimation`.
+    /// to it animate with `tintAnimation`. `opaque` swaps the material for
+    /// the theme's solid surface.
     func dsSheetCard(
         cornerRadius: CGFloat = DSSheet.cornerRadius,
         tint: Color? = nil,
-        tintAnimation: Animation = DSToken.Motion.hover
+        tintAnimation: Animation = DSToken.Motion.hover,
+        opaque: Bool = false
     ) -> some View {
-        modifier(DSSheetCardModifier(cornerRadius: cornerRadius, tint: tint, tintAnimation: tintAnimation))
+        modifier(DSSheetCardModifier(cornerRadius: cornerRadius, tint: tint, tintAnimation: tintAnimation, opaque: opaque))
     }
 }
