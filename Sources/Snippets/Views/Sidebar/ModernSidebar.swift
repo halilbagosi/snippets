@@ -41,6 +41,7 @@ struct ModernSidebar: View {
 
     let onEditCollection: (SnippetCollection) -> Void
     let onDeleteCollection: (SnippetCollection) -> Void
+    let onMoveCollection: (SnippetCollection, SnippetCollection?) -> Void
     let onEditSnippet: (Snippet) -> Void
     let onDeleteSnippet: (Snippet) -> Void
     let onMoveSnippetToLibrary: (Snippet) -> Void
@@ -216,6 +217,7 @@ struct ModernSidebar: View {
                     isSelectionActive: isSelectionActive,
                     onEditCollection: onEditCollection,
                     onDeleteCollection: onDeleteCollection,
+                    onMoveCollection: onMoveCollection,
                     onEditSnippet: onEditSnippet,
                     onDeleteSnippet: onDeleteSnippet,
                     onMoveSnippetToLibrary: onMoveSnippetToLibrary,
@@ -260,6 +262,7 @@ struct ModernSidebar: View {
                 )
                 .contextMenu {
                     Button { onEditCollection(collection) } label: { Label("Edit collection", systemImage: "pencil") }
+                    CollectionMoveMenu(collection: collection, collections: collections) { onMoveCollection(collection, $0) }
                     Button { SnippetTransferController.shared.exportCollection(collection) } label: { Label("Export collection…", systemImage: "square.and.arrow.up") }
                     Button { SnippetTransferController.shared.copyShareLink(snippets: [], collections: [collection]) } label: { Label("Copy Share Link", systemImage: "link") }
                     Button(role: .destructive) { onDeleteCollection(collection) } label: { Label("Delete collection", systemImage: "trash") }
@@ -482,6 +485,7 @@ private struct CollectionTreeRow: View {
     let isSelectionActive: Bool
     let onEditCollection: (SnippetCollection) -> Void
     let onDeleteCollection: (SnippetCollection) -> Void
+    let onMoveCollection: (SnippetCollection, SnippetCollection?) -> Void
     let onEditSnippet: (Snippet) -> Void
     let onDeleteSnippet: (Snippet) -> Void
     let onMoveSnippetToLibrary: (Snippet) -> Void
@@ -532,6 +536,7 @@ private struct CollectionTreeRow: View {
                     isSelectionActive: isSelectionActive,
                     onEditCollection: onEditCollection,
                     onDeleteCollection: onDeleteCollection,
+                    onMoveCollection: onMoveCollection,
                     onEditSnippet: onEditSnippet,
                     onDeleteSnippet: onDeleteSnippet,
                     onMoveSnippetToLibrary: onMoveSnippetToLibrary,
@@ -569,6 +574,7 @@ private struct CollectionTreeRow: View {
             )
             .contextMenu {
                 Button { onEditCollection(collection) } label: { Label("Edit collection", systemImage: "pencil") }
+                CollectionMoveMenu(collection: collection, collections: collections) { onMoveCollection(collection, $0) }
                 Button { SnippetTransferController.shared.exportCollection(collection) } label: { Label("Export collection…", systemImage: "square.and.arrow.up") }
                 Button { SnippetTransferController.shared.copyShareLink(snippets: [], collections: [collection]) } label: { Label("Copy Share Link", systemImage: "link") }
                 Button(role: .destructive) { onDeleteCollection(collection) } label: { Label("Delete collection", systemImage: "trash") }

@@ -1639,6 +1639,7 @@ struct ContentView: View {
             expandedCollections: $expandedCollections,
             onEditCollection: { collection in beginEditCollection(collection) },
             onDeleteCollection: { collection in delete(collection) },
+            onMoveCollection: { collection, target in moveSelection(snippets: [], collections: [collection], to: target) },
             onEditSnippet: { snippet in editingSnippet = snippet },
             onDeleteSnippet: { snippet in delete(snippet) },
             onMoveSnippetToLibrary: { snippet in moveSnippetToLibrary(snippet) },
