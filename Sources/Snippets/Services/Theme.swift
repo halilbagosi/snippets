@@ -61,9 +61,24 @@ struct Theme {
         let fallback = Color(hex: AppearanceSettings.defaultThemeColorHex)!
         return MainActor.assumeIsolated { Theme.userAccent ?? fallback }
     }
-    var keyword: Color { Color(red: 1.0, green: 0.482, blue: 0.447) }
-    var string: Color { Color(red: 0.949, green: 0.800, blue: 0.376) }
-    var symbol: Color { Color(red: 0.475, green: 0.753, blue: 1.0) }
+    // Syntax colours. The dark values are pastel and read at 1.4–2.3:1 on a
+    // light background, so light mode uses the same hues, darkened to ≥4.8:1
+    // against the canvas, the card well and the language-tinted code well.
+    var keyword: Color {
+        scheme == .dark
+            ? Color(red: 1.0, green: 0.482, blue: 0.447)
+            : Color(red: 0.778, green: 0.178, blue: 0.137)
+    }
+    var string: Color {
+        scheme == .dark
+            ? Color(red: 0.949, green: 0.800, blue: 0.376)
+            : Color(red: 0.517, green: 0.394, blue: 0.042)
+    }
+    var symbol: Color {
+        scheme == .dark
+            ? Color(red: 0.475, green: 0.753, blue: 1.0)
+            : Color(red: 0.0, green: 0.410, blue: 0.775)
+    }
     var comment: Color {
         scheme == .dark
             ? Color(red: 0.435, green: 0.502, blue: 0.580)
