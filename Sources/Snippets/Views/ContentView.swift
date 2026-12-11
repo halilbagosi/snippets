@@ -521,7 +521,18 @@ struct ContentView: View {
         // grows out of its place in the card while everything else steps
         // aside, exactly as the released card did.
         let tuning = DetailMotionTuning.shared.values
-        withAnimation(.smooth(duration: tuning.expandDuration * tuning.slowMotion)) {
+        let duration = tuning.expandDuration * tuning.slowMotion
+        // The web preview holds its size while the card moves and resizes
+        // once when it stops. Timed rather than taken from a `withAnimation`
+        // completion: other animations ride this transaction, and on a
+        // collapse the completion never fired, leaving the preview held.
+        if stageLayout.isExpanded != expanded {
+            stageLayout.expansionDidStart()
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [stageLayout] in
+                stageLayout.expansionDidFinish()
+            }
+        }
+        withAnimation(.smooth(duration: duration)) {
             isPreviewExpanded = expanded
             stageLayout.setExpanded(expanded)
         }
