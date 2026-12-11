@@ -116,6 +116,16 @@ final class DetailStageLayout {
 
     var cardFrame: CGRect { isExpanded ? expandedFrame : collapsedFrame }
 
+    /// Expand or collapse animations still running. While any is, preview
+    /// engines that relayout out of process (the web preview) hold their
+    /// size and scale instead of resizing on every frame of the animation;
+    /// see `WebPreviewHost`.
+    private(set) var runningExpansions = 0
+    var isAnimatingExpansion: Bool { runningExpansions > 0 }
+
+    func expansionDidStart() { runningExpansions += 1 }
+    func expansionDidFinish() { runningExpansions = max(0, runningExpansions - 1) }
+
     /// Called right after the card's frame changes because the preview is
     /// expanding or collapsing, with the old and new frames, so the stage
     /// hit-tests and closes from the right frame. After, not before: SwiftUI
@@ -163,6 +173,8 @@ private struct StageCardRoot: View {
     var body: some View {
         let frame = layout.cardFrame
         content.view
+            // Inside the presenter's environment, which replaces every value.
+            .environment(\.defersPreviewEngineResize, layout.isAnimatingExpansion)
             .environment(\.self, content.environment)
             .frame(width: frame.width, height: frame.height)
             .offset(x: frame.minX, y: frame.minY)

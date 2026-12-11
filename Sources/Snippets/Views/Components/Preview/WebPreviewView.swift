@@ -56,7 +56,7 @@ struct WebPreviewView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(isLoading: $isLoading) }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> WebPreviewHost {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -65,10 +65,12 @@ struct WebPreviewView: NSViewRepresentable {
         // clear let the bright Liquid Glass panel behind the web view show
         // through until the first paint landed, flashing on every load.
         webView.underPageBackgroundColor = NSColor(theme.canvasDeep)
-        return webView
+        return WebPreviewHost(webView: webView)
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ host: WebPreviewHost, context: Context) {
+        let webView = host.webView
+        host.defersResize = context.environment.defersPreviewEngineResize
         context.coordinator.isLoading = $isLoading
         webView.underPageBackgroundColor = NSColor(theme.canvasDeep)
         // Backstop under the documents' CSP: a WebKit-level rule that drops
@@ -231,6 +233,205 @@ struct WebPreviewView: NSViewRepresentable {
             guard let url = navigationAction.request.url else { return .allow }
             return url.scheme == "about" ? .allow : .cancel
         }
+    }
+}
+
+/// The web preview's view: the `WKWebView`, plus what keeps an animated
+/// resize from showing WebKit's catch-up.
+///
+/// WebKit lays a resized page out and repaints it in its own process, and a
+/// page with a WebGL canvas takes 50–200 ms to do so. Resized on every frame
+/// of the card's expand, the view kept showing its last frame at the old
+/// size, pinned top-left with blank page around it, then jumped. So while
+/// `defersResize` is set the page keeps the size it had and is scaled, as a
+/// layer transform, to fill the moving frame: it goes on animating live,
+/// with no layout. When the motion ends the page is resized once, under a
+/// snapshot of how it looked, which fades out once the page has drawn a frame
+/// at its new size.
+final class WebPreviewHost: NSView {
+    let webView: WKWebView
+
+    /// The size the page is held at while a resize is deferred.
+    private var heldSize: CGSize?
+    /// The page as it looked when the motion ended, covering the resize. A
+    /// subview rather than a bare sublayer, so AppKit keeps it above the web
+    /// view's own layer.
+    private var snapshotCover: NSView?
+    /// Bumped by every hold and release, so a snapshot or a page that answers
+    /// late does not act on a later one.
+    private var generation = 0
+
+    /// Longest the snapshot waits for the page; a page that never draws (rAF
+    /// stalls in a hidden window) must not keep a stale frame up.
+    private static let pageTimeout: TimeInterval = 0.6
+    private static let snapshotFade: CFTimeInterval = 0.12
+    /// Longest a resize is held, well past any expand or collapse.
+    private static let longestHold: TimeInterval = 1.5
+
+    override var isFlipped: Bool { true }
+
+    init(webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        addSubview(webView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    var defersResize = false {
+        didSet {
+            guard defersResize != oldValue else { return }
+            if defersResize { hold() } else { release() }
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let heldSize {
+            webView.frame = CGRect(origin: .zero, size: heldSize)
+            layer?.sublayerTransform = Self.fill(heldSize, in: bounds.size)
+        } else {
+            layer?.sublayerTransform = CATransform3DIdentity
+            webView.frame = bounds
+        }
+        snapshotCover?.frame = bounds
+        CATransaction.commit()
+    }
+
+    /// Scales `content`, pinned top-left, to cover `container` and centres it:
+    /// aspect fill, the way the page would look stretched to the new frame
+    /// without distorting it.
+    static func fill(_ content: CGSize, in container: CGSize) -> CATransform3D {
+        guard content.width > 0, content.height > 0 else { return CATransform3DIdentity }
+        let scale = max(container.width / content.width, container.height / content.height)
+        return CATransform3DConcat(
+            CATransform3DMakeScale(scale, scale, 1),
+            CATransform3DMakeTranslation(
+                (container.width - content.width * scale) / 2,
+                (container.height - content.height * scale) / 2,
+                0
+            )
+        )
+    }
+
+    private func hold() {
+        generation += 1
+        removeSnapshot()
+        let size = webView.frame.size
+        // Not laid out yet: there is no page to hold, it takes its first size
+        // when it gets one.
+        guard size.width >= 1, size.height >= 1 else { return }
+        heldSize = size
+        needsLayout = true
+        // Backstop for a release that never comes: a frozen preview is far
+        // worse than one that resizes a little early.
+        let current = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.longestHold) { [weak self] in
+            guard let self, self.generation == current else { return }
+            self.release()
+        }
+    }
+
+    private func release() {
+        generation += 1
+        guard let held = heldSize else { return }
+        let target = bounds.size
+        guard abs(held.width - target.width) >= 1 || abs(held.height - target.height) >= 1 else {
+            heldSize = nil
+            needsLayout = true
+            return
+        }
+        // The page stays held, live and scaled, until its snapshot is in.
+        let current = generation
+        webView.takeSnapshot(with: nil) { [weak self] image, _ in
+            guard let self, self.generation == current else { return }
+            self.resize(covering: image, generation: current)
+        }
+    }
+
+    private func resize(covering image: NSImage?, generation current: Int) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let image {
+            let cover = SnapshotCover(frame: bounds)
+            cover.layer?.contents = image
+            cover.layer?.contentsScale = window?.backingScaleFactor ?? 2
+            addSubview(cover, positioned: .above, relativeTo: webView)
+            snapshotCover = cover
+        }
+        heldSize = nil
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        CATransaction.commit()
+        guard image != nil else { return }
+
+        let reveal = { [weak self] in
+            guard let self, self.generation == current else { return }
+            self.removeSnapshot(fading: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageTimeout, execute: reveal)
+        webView.callAsyncJavaScript(
+            Self.awaitFrameScript,
+            arguments: ["width": Double(bounds.width), "height": Double(bounds.height)],
+            in: nil,
+            in: .defaultClient
+        ) { _ in reveal() }
+    }
+
+    /// Resolves once the page has the new viewport and has drawn a frame at
+    /// it: the second animation frame after the size arrives. Gives up after
+    /// a while, so a page that never sees the size cannot stall the reveal.
+    private static let awaitFrameScript = """
+    await new Promise(resolve => {
+        const start = performance.now();
+        const step = () => {
+            const fits = Math.abs(innerWidth - width) <= 1 && Math.abs(innerHeight - height) <= 1;
+            if (fits || performance.now() - start > 400) {
+                requestAnimationFrame(() => requestAnimationFrame(resolve));
+            } else {
+                requestAnimationFrame(step);
+            }
+        };
+        requestAnimationFrame(step);
+    });
+    """
+
+    private func removeSnapshot(fading: Bool = false) {
+        guard let cover = snapshotCover else { return }
+        snapshotCover = nil
+        guard fading else {
+            cover.removeFromSuperview()
+            return
+        }
+        // Fading this plain image view is safe; fading the web view itself is
+        // what composites WebKit's white frame.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.snapshotFade
+            cover.animator().alphaValue = 0
+        } completionHandler: {
+            cover.removeFromSuperview()
+        }
+    }
+
+    /// The snapshot, aspect-filled the way the held page was scaled, and
+    /// transparent to the mouse.
+    private final class SnapshotCover: NSView {
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.contentsGravity = .resizeAspectFill
+            layer?.masksToBounds = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
