@@ -44,7 +44,8 @@ struct CreateSnippetIntent: AppIntent {
     static func execute(
         title: String, code: String, language: String,
         collectionID: UUID?, in context: ModelContext,
-        description: String = ""
+        description: String = "",
+        dependencies: [Snippet] = []
     ) throws -> Snippet {
         let snippet = Snippet(
             title: title,
@@ -60,6 +61,11 @@ struct CreateSnippetIntent: AppIntent {
             }
             snippet.collections.append(target)
             target.updatedAt = .now
+        }
+        if !dependencies.isEmpty {
+            snippet.dependencies = dependencies
+            // Like the editor: filing a snippet files its connections with it.
+            SnippetEditorViewModel.placeConnections(of: snippet, in: snippet.collections)
         }
         try context.save()
         return snippet
