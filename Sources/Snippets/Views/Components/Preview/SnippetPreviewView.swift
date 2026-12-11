@@ -150,6 +150,12 @@ extension EnvironmentValues {
     /// Engine chrome that sits in that corner (the CDN banner's "allow", the
     /// Swift preview's "run again") adds it to its trailing padding.
     @Entry var previewChromeTrailingInset: CGFloat = 0
+
+    /// True while the detail card's expand or collapse animation runs. A
+    /// preview engine that renders out of process can hold its size for the
+    /// length of it and resize once at the end, rather than chasing every
+    /// frame of the animation with a relayout it cannot finish in time.
+    @Entry var defersPreviewEngineResize: Bool = false
 }
 
 /// Native controls for a preview's tweakable parameters.
