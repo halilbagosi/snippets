@@ -493,7 +493,10 @@ enum WebPreviewHTMLBuilder {
                 code: code, appearance: appearance, runtime: runtime, bootstrap: bootstrap
             )
         }
-        let demoMarkup = """
+        // A stylesheet on its own styles its own classes (`.loader`,
+        // `.cursor-grid`), so it previews against elements built from its
+        // selectors. Only class-free base styles get the generic demo page.
+        let demoMarkup = synthesizedMarkup(fromCSS: code) ?? """
         <div class="demo">
           <h2>Heading</h2>
           <p>Paragraph with a <a href="#">link</a> and <code>code</code>.</p>
@@ -511,6 +514,197 @@ enum WebPreviewHTMLBuilder {
             appearance: appearance, body: body,
             headExtras: runtime.map { bootstrapStyle($0, if: bootstrap) } ?? ""
         )
+    }
+
+    // MARK: CSS markup synthesis
+    //
+    // Mirrored line for line in `site/preview-builder.js`
+    // (`synthesizedMarkup`); WebPreviewBuilderParityTests keeps them equal.
+    // Character classes are spelled out in ASCII so ICU and JavaScript
+    // regexes agree.
+
+    private final class CSSNode {
+        let tag: String?
+        let classes: [String]
+        weak var parent: CSSNode?
+        var children: [CSSNode] = []
+        init(tag: String?, classes: [String], parent: CSSNode?) {
+            self.tag = tag
+            self.classes = classes
+            self.parent = parent
+        }
+        var key: String { (tag ?? "") + classes.map { "." + $0 }.joined() }
+    }
+
+    private static let cssKnownTags: Set<String> = [
+        "div", "span", "p", "a", "button", "h1", "h2", "h3", "h4", "h5", "h6",
+        "ul", "ol", "li", "input", "label", "img", "nav", "header", "footer",
+        "section", "article", "main", "aside", "form", "textarea", "select",
+        "table", "tr", "td", "th", "strong", "em", "small", "code", "pre",
+        "blockquote", "figure", "svg", "canvas", "hr",
+    ]
+    private static let cssVoidTags: Set<String> = ["input", "img", "hr"]
+
+    /// Markup for a stylesheet with no markup of its own: one element per
+    /// class selector, nested the way its descendant selectors nest. `nil`
+    /// when no selector names a class (base styles keep the demo page).
+    /// Internal so tests can pin the output.
+    static func synthesizedMarkup(fromCSS code: String) -> String? {
+        var scrubbed = code.replacingOccurrences(
+            of: #"/\*[\s\S]*?\*/"#, with: "", options: .regularExpression
+        )
+        scrubbed = scrubbed.replacingOccurrences(
+            of: #""[^"\n]*"|'[^'\n]*'"#, with: "", options: .regularExpression
+        )
+
+        var preludes: [String] = []
+        var buffer = ""
+        for ch in scrubbed {
+            switch ch {
+            case "{":
+                preludes.append(buffer)
+                buffer = ""
+            case "}", ";":
+                buffer = ""
+            default:
+                buffer.append(ch)
+            }
+        }
+
+        let root = CSSNode(tag: nil, classes: [], parent: nil)
+        var sawClass = false
+        for prelude in preludes {
+            let trimmed = prelude.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\r\u{0C}"))
+            if trimmed.hasPrefix("@") { continue }
+            for selector in trimmed.components(separatedBy: ",") {
+                var s = selector.replacingOccurrences(
+                    of: #":{1,2}[A-Za-z-]+(\([^)]*\))?"#, with: "", options: .regularExpression
+                )
+                s = s.replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
+                s = s.replacingOccurrences(of: #"([>+~])"#, with: " $1 ", options: .regularExpression)
+                let tokens = s.components(separatedBy: CharacterSet(charactersIn: " \t\n\r\u{0C}"))
+                    .filter { !$0.isEmpty }
+
+                var last: CSSNode?
+                var sibling = false
+                for token in tokens {
+                    if token == ">" { sibling = false; continue }
+                    if token == "+" || token == "~" { sibling = true; continue }
+                    let tagName = firstMatch(#"^([A-Za-z][A-Za-z0-9-]*)"#, in: token)?.lowercased()
+                    let tag = tagName.flatMap { cssKnownTags.contains($0) ? $0 : nil }
+                    let classes = allMatches(#"\.(-?[A-Za-z_][A-Za-z0-9_-]*)"#, in: token)
+                    if tag == nil && classes.isEmpty { continue }
+                    if !classes.isEmpty { sawClass = true }
+
+                    // `+`/`~` place the element beside the previous one;
+                    // descendant and child combinators nest it inside.
+                    var target: CSSNode
+                    if sibling, let last {
+                        target = last.parent ?? root
+                    } else {
+                        target = last ?? root
+                    }
+                    if let t = target.tag, cssVoidTags.contains(t) {
+                        target = target.parent ?? root
+                    }
+                    let probe = CSSNode(tag: tag, classes: classes, parent: target)
+                    let node: CSSNode
+                    if let existing = target.children.first(where: { $0.key == probe.key }) {
+                        node = existing
+                    } else {
+                        target.children.append(probe)
+                        node = probe
+                    }
+                    last = node
+                    sibling = false
+                }
+            }
+        }
+        guard sawClass else { return nil }
+
+        // BEM: a top-level `.block__element` belongs inside `.block`.
+        for node in root.children {
+            guard node.tag == nil, node.classes.count == 1,
+                  let range = node.classes[0].range(of: "__") else { continue }
+            let block = String(node.classes[0][..<range.lowerBound])
+            guard let host = root.children.first(where: {
+                $0 !== node && $0.classes.first == block
+            }) else { continue }
+            root.children.removeAll { $0 === node }
+            if !host.children.contains(where: { $0.key == node.key }) {
+                node.parent = host
+                host.children.append(node)
+            }
+        }
+
+        var deeperKeys = Set<String>()
+        func collect(_ node: CSSNode) {
+            for child in node.children {
+                deeperKeys.insert(child.key)
+                collect(child)
+            }
+        }
+        for top in root.children { collect(top) }
+        let tops = root.children.filter { !($0.children.isEmpty && deeperKeys.contains($0.key)) }
+
+        var lines: [String] = []
+        for top in tops { renderCSSNode(top, depth: 0, into: &lines) }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func renderCSSNode(_ node: CSSNode, depth: Int, into lines: inout [String]) {
+        let indent = String(repeating: "  ", count: depth)
+        let tag = node.tag ?? inferredTag(node.classes)
+        var attrs = node.classes.isEmpty ? "" : " class=\"" + node.classes.joined(separator: " ") + "\""
+        if tag == "a" { attrs += " href=\"#\"" }
+        if tag == "img" { attrs += " alt=\"\"" }
+        if cssVoidTags.contains(tag) {
+            lines.append(indent + "<" + tag + attrs + ">")
+            return
+        }
+        if node.children.isEmpty {
+            lines.append(indent + "<" + tag + attrs + ">" + leafText(tag: tag, classes: node.classes) + "</" + tag + ">")
+            return
+        }
+        lines.append(indent + "<" + tag + attrs + ">")
+        for child in node.children { renderCSSNode(child, depth: depth + 1, into: &lines) }
+        lines.append(indent + "</" + tag + ">")
+    }
+
+    private static func inferredTag(_ classes: [String]) -> String {
+        func any(_ pattern: String) -> Bool {
+            classes.contains { $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        if any(#"(^|[-_])(btn|button)($|[-_])"#) { return "button" }
+        if any(#"(^|[-_])link($|[-_])"#) { return "a" }
+        return "div"
+    }
+
+    private static func leafText(tag: String, classes: [String]) -> String {
+        let named = classes.first.map(humanizedClass)
+        switch tag {
+        case "h1", "h2", "h3", "h4", "h5", "h6": return "Heading"
+        case "p": return "Paragraph text"
+        case "button": return named ?? "Button"
+        case "a": return named ?? "Link"
+        case "li": return named ?? "Item"
+        case "label": return named ?? "Label"
+        case "span", "strong", "em", "small", "code", "td", "th", "blockquote": return named ?? "Text"
+        case "div":
+            let textual = #"(^|[-_])(title|heading|headline|text|label|subtitle|caption|desc|description|badge|tag|chip|name|price)($|[-_])"#
+            if classes.contains(where: { $0.range(of: textual, options: [.regularExpression, .caseInsensitive]) != nil }) {
+                return named ?? ""
+            }
+            return ""
+        default: return ""
+        }
+    }
+
+    private static func humanizedClass(_ name: String) -> String {
+        let words = name.components(separatedBy: CharacterSet(charactersIn: "-_")).filter { !$0.isEmpty }
+        let joined = words.joined(separator: " ")
+        guard let first = joined.first else { return name }
+        return first.uppercased() + joined.dropFirst()
     }
 
     /// Whether `code` contains an HTML tag outside CSS comments and quoted

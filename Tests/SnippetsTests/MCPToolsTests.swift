@@ -58,10 +58,10 @@ final class MCPToolsTests: XCTestCase {
 
     // MARK: Listing
 
-    func test_tools_listsTheSevenToolsWithObjectSchemas() {
+    func test_tools_listsTheEightToolsWithObjectSchemas() {
         XCTAssertEqual(tools.tools.map(\.name),
                        ["find_snippets", "get_snippet", "use_snippet", "list_collections", "create_snippet", "update_snippet",
-                        "create_collection"])
+                        "connect_snippets", "create_collection"])
         for tool in tools.tools { XCTAssertEqual(tool.inputSchema["type"], "object", tool.name) }
     }
 
@@ -566,6 +566,106 @@ final class MCPToolsTests: XCTestCase {
         allowEdits = true
         assertFails("update_snippet", ["id": id(s), "title": " ", "code": "new"], .invalidArguments("title can't be blank"))
         XCTAssertEqual(forgotten, [])
+    }
+
+    // MARK: Connections
+
+    func test_create_withConnections_storesThemAndUseResolvesHelpersFirst() throws {
+        allowEdits = true
+        let css = try insert("Grid CSS", language: "CSS", code: ".grid{}")
+        let result = try tools.call("create_snippet", arguments: [
+            "title": "Grid", "code": "<div class=\"grid\"></div>", "language": "HTML", "connections": [id(css)],
+        ])
+        XCTAssertEqual(result["dependencies"], [["id": id(css), "title": "Grid CSS"]])
+        let created = try XCTUnwrap(result["id"])
+        let used = try tools.call("use_snippet", arguments: ["id": created])
+        XCTAssertEqual(used["sources"], [["language": "CSS", "code": ".grid{}"],
+                                         ["language": "HTML", "code": "<div class=\"grid\"></div>"]])
+    }
+
+    func test_create_withConnections_filesThemInTheSameCollection() throws {
+        allowEdits = true
+        let web = SnippetCollection(name: "Web")
+        context.insert(web)
+        let css = try insert("Grid CSS", language: "CSS")
+        _ = try tools.call("create_snippet", arguments: [
+            "title": "Grid", "code": "<p>", "collection": "Web", "connections": [id(css)],
+        ])
+        XCTAssertEqual(css.collections.map(\.name), ["Web"])
+    }
+
+    func test_create_withUnknownOrTrashedConnection_failsAndInsertsNothing() throws {
+        allowEdits = true
+        let trashed = try insert("Old", trashed: true)
+        assertFails("create_snippet", ["title": "T", "code": "c", "connections": [id(trashed)]],
+                    .failed("No snippet with id \(trashed.uuid!.uuidString)."))
+        assertFails("create_snippet", ["title": "T", "code": "c", "connections": "nope"],
+                    .invalidArguments("connections must be an array of snippet ids"))
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Snippet>()), 1)
+    }
+
+    func test_connect_refusedWhenEditsOff() throws {
+        let a = try insert("A"), b = try insert("B")
+        assertFails("connect_snippets", ["id": id(a), "add": [id(b)]], .failed(SnippetMCPTools.editsOffMessage))
+        XCTAssertTrue(a.dependencies.isEmpty)
+    }
+
+    func test_connect_addsAndRemovesKeepingOtherConnections() throws {
+        allowEdits = true
+        let page = try insert("Page", language: "HTML")
+        let keep = try insert("Keep", language: "CSS"), drop = try insert("Drop", language: "CSS")
+        let new = try insert("New", language: "JavaScript")
+        page.dependencies = [keep, drop]
+        try context.save()
+
+        let result = try tools.call("connect_snippets", arguments: ["id": id(page), "add": [id(new)], "remove": [id(drop)]])
+        XCTAssertEqual(Set(page.dependencies.map(\.title)), ["Keep", "New"])
+        XCTAssertEqual(Set(result["dependencies"]?.arrayValue?.compactMap { $0["title"]?.stringValue } ?? []), ["Keep", "New"])
+    }
+
+    func test_connect_rejectsSelfEmptyAndOverlappingRequests() throws {
+        allowEdits = true
+        let a = try insert("A"), b = try insert("B")
+        assertFails("connect_snippets", ["id": id(a), "add": [id(a)]],
+                    .invalidArguments("A snippet can't be connected to itself."))
+        assertFails("connect_snippets", ["id": id(a)],
+                    .invalidArguments("Give add or remove: the ids of the snippets to connect or disconnect."))
+        assertFails("connect_snippets", ["id": id(a), "add": [id(b)], "remove": [id(b)]],
+                    .invalidArguments("The same snippet can't be in both add and remove."))
+        XCTAssertTrue(a.dependencies.isEmpty)
+    }
+
+    func test_connect_noChange_forgetsNoTrust() throws {
+        allowEdits = true
+        let a = try insert("A"), b = try insert("B"), c = try insert("C")
+        a.dependencies = [b]
+        try context.save()
+        _ = try tools.call("connect_snippets", arguments: ["id": id(a), "add": [id(b)], "remove": [id(c)]])
+        XCTAssertEqual(forgotten, [])
+    }
+
+    func test_connect_forgetsTrustOfEveryoneWhosePreviewChanges() throws {
+        allowEdits = true
+        let top = try insert("Top"), page = try insert("Page")
+        let helper = try insert("Helper"), sibling = try insert("Sibling"), gone = try insert("Gone")
+        top.dependencies = [page]
+        page.dependencies = [sibling, gone]
+        try context.save()
+
+        _ = try tools.call("connect_snippets", arguments: ["id": id(page), "add": [id(helper)], "remove": [id(gone)]])
+
+        // Page and its dependents run new code; the added helper and its new
+        // sibling run each other's; the removed one ran with them before.
+        XCTAssertEqual(Set(forgotten), Set([top, page, helper, sibling, gone].map { $0.uuid! }))
+        XCTAssertEqual(forgotten.count, 5)
+    }
+
+    func test_createDescription_and_instructions_sayHelpersAreConnections() throws {
+        let create = try XCTUnwrap(SnippetMCPTools.definitions.first { $0.name == "create_snippet" })
+        XCTAssertTrue(create.description.contains("pass their ids as connections"), create.description)
+        XCTAssertTrue(MCPDispatcher.instructions.contains("Helpers are connections"))
+        XCTAssertTrue(MCPDispatcher.instructions.contains("connect_snippets"))
+        XCTAssertTrue(try savePrompt([:]).contains("pass their ids as connections"))
     }
 
     // MARK: save_snippet prompt

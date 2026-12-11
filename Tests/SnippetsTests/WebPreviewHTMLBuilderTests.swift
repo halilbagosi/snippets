@@ -209,10 +209,65 @@ final class WebPreviewHTMLBuilderTests: XCTestCase {
 
     // MARK: CSS entries
 
-    func test_cssDocument_alone_usesDemoMarkup() {
+    func test_cssDocument_alone_buildsMarkupFromItsSelectors() {
         let doc = document(".card { color: red }", .css)
-        XCTAssertTrue(doc.contains("class=\"demo\""))
+        XCTAssertTrue(doc.contains("<div class=\"card\"></div>"))
+        XCTAssertFalse(doc.contains("class=\"demo\""))
         XCTAssertTrue(doc.contains(".card { color: red }"))
+    }
+
+    func test_cssDocument_elementOnlyStyles_keepDemoMarkup() {
+        let doc = document("h1, p { margin: 0 }", .css)
+        XCTAssertTrue(doc.contains("class=\"demo\""))
+    }
+
+    func test_synthesizedMarkup_nestsDescendantSelectors() {
+        let css = ".card { padding: 1rem }\n.card .title { font-size: 2rem }\n.card .btn-primary:hover { color: red }\n.title { color: blue }"
+        XCTAssertEqual(WebPreviewHTMLBuilder.synthesizedMarkup(fromCSS: css), """
+        <div class="card">
+          <div class="title">Title</div>
+          <button class="btn-primary">Btn primary</button>
+        </div>
+        """)
+    }
+
+    func test_synthesizedMarkup_siblingCombinatorPlacesElementsSideBySide() {
+        let css = ".toggle input:checked + .slider { background: red }"
+        XCTAssertEqual(WebPreviewHTMLBuilder.synthesizedMarkup(fromCSS: css), """
+        <div class="toggle">
+          <input>
+          <div class="slider"></div>
+        </div>
+        """)
+    }
+
+    func test_synthesizedMarkup_nestsBEMElementInsideItsBlock() {
+        let css = ".cursor-grid { position: relative }\n.cursor-grid__canvas { display: block }"
+        XCTAssertEqual(WebPreviewHTMLBuilder.synthesizedMarkup(fromCSS: css), """
+        <div class="cursor-grid">
+          <div class="cursor-grid__canvas"></div>
+        </div>
+        """)
+    }
+
+    func test_synthesizedMarkup_ignoresKeyframeStopsAndAtRulePreludes() {
+        let css = "@keyframes spin { from { transform: rotate(0) } to { transform: rotate(1turn) } }\n.loader { animation: spin 1s }"
+        XCTAssertEqual(WebPreviewHTMLBuilder.synthesizedMarkup(fromCSS: css), "<div class=\"loader\"></div>")
+    }
+
+    func test_synthesizedMarkup_picksUpRulesInsideMediaQueries() {
+        let css = "@media (max-width: 600px) { .nav > li a.nav-link { color: red } }"
+        XCTAssertEqual(WebPreviewHTMLBuilder.synthesizedMarkup(fromCSS: css), """
+        <div class="nav">
+          <li>
+            <a class="nav-link" href="#">Nav link</a>
+          </li>
+        </div>
+        """)
+    }
+
+    func test_synthesizedMarkup_nilWithoutClassSelectors() {
+        XCTAssertNil(WebPreviewHTMLBuilder.synthesizedMarkup(fromCSS: "body { margin: 0 } button { color: red }"))
     }
 
     func test_cssDocument_withConnectedHTML_usesThatMarkupInsteadOfDemo() {
@@ -239,7 +294,7 @@ final class WebPreviewHTMLBuilderTests: XCTestCase {
 
     func test_cssSnippetWithTagOnlyInContentString_staysCSSPreview() {
         let doc = document(#".x::after { content: "<em>" }"#, .css)
-        XCTAssertTrue(doc.contains("class=\"demo\""), "must not be misrouted to the HTML path")
+        XCTAssertTrue(doc.contains("<div class=\"x\"></div>"), "must not be misrouted to the HTML path")
     }
 
     func test_jsxUsageStoredAsHTML_becomesMountTargetNotMarkup() {
@@ -695,11 +750,11 @@ final class WebPreviewHTMLBuilderTests: XCTestCase {
 
     // MARK: CSS
 
-    func test_css_isInjectedAsStyleWithDemoDOM() {
+    func test_css_isInjectedAsStyleWithSynthesizedDOM() {
         let doc = document(".card { color: red; }", .css)
         XCTAssertTrue(doc.contains("<style>"))
         XCTAssertTrue(doc.contains(".card { color: red; }"))
-        XCTAssertTrue(doc.contains("class=\"demo\""))
+        XCTAssertTrue(doc.contains("<div class=\"card\"></div>"))
     }
 
     func test_cssContainingMarkup_isTreatedAsHTML() {

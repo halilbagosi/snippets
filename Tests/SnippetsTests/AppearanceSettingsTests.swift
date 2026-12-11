@@ -129,5 +129,27 @@ final class AppearanceSettingsTests: XCTestCase {
         XCTAssertEqual(Theme.current(.dark).safeAccentText(yellow).relativeLuminance,
                        yellow.relativeLuminance)
     }
+
+    /// Keyword, string and type colours reach WCAG AA (4.5:1) on the light
+    /// canvas and on the darker deep canvas the code wells are tinted from.
+    func test_syntaxColors_lightMode_meetContrastOnCodeBackgrounds() throws {
+        let theme = Theme.current(.light)
+        let colors = ["keyword": theme.keyword, "string": theme.string, "symbol": theme.symbol]
+        for background in [theme.canvas, theme.canvasDeep, theme.surface] {
+            let bg = try XCTUnwrap(background.relativeLuminance)
+            for (name, color) in colors {
+                let fg = try XCTUnwrap(color.relativeLuminance)
+                XCTAssertGreaterThanOrEqual((bg + 0.05) / (fg + 0.05), 4.5, "\(name) is too faint in light mode")
+            }
+        }
+    }
+
+    /// The light-mode fix leaves the dark palette exactly as it was.
+    func test_syntaxColors_darkMode_unchanged() throws {
+        let theme = Theme.current(.dark)
+        XCTAssertEqual(theme.keyword, Color(red: 1.0, green: 0.482, blue: 0.447))
+        XCTAssertEqual(theme.string, Color(red: 0.949, green: 0.800, blue: 0.376))
+        XCTAssertEqual(theme.symbol, Color(red: 0.475, green: 0.753, blue: 1.0))
+    }
 }
 #endif
