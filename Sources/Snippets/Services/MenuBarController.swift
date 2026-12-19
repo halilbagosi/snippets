@@ -95,7 +95,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     /// focus — it would swallow keystrokes meant for the app the user is in.
     func showPanel(capture: ClipboardCapture.Candidate?) {
         let model = existingOrNewModel()
-        model.reload()
+        model.prepareForOpen()
         model.pendingCapture = capture
 
         let panel = existingOrNewPanel()
@@ -198,6 +198,12 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         created.hidesOnDeactivate = false
         created.isMovable = false
         created.delegate = self
+        // A non-opaque window lets the window server route mouse events by
+        // pixel alpha, and the glass leaves the gaps between rows almost fully
+        // transparent — so the scroll wheel there went to the window beneath.
+        // Setting this explicitly (even to its default value) makes the whole
+        // frame take mouse events.
+        created.ignoresMouseEvents = false
         // A borderless panel refuses key by default; the search field needs it.
         created.becomesKeyOnlyIfNeeded = false
 

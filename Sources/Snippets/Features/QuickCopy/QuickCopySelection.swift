@@ -14,6 +14,16 @@ enum QuickCopySelection {
         return min(max(index + delta, 0), count - 1)
     }
 
+    /// Move a highlight that may not exist yet. With nothing highlighted, the
+    /// first press in either direction lands on the top row — the list is
+    /// ranked, so the top is where a keyboard user wants to start.
+    static func moved(from index: Int?, by delta: Int, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let index else { return 0 }
+        let next: Int = moved(from: index, by: delta, count: count)
+        return next
+    }
+
     /// Pull an index back inside a list that has changed size underneath it.
     static func clamped(_ index: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
