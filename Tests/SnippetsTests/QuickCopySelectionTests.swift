@@ -27,6 +27,20 @@ final class QuickCopySelectionTests: XCTestCase {
         XCTAssertEqual(QuickCopySelection.moved(from: 0, by: 1, count: 0), 0)
     }
 
+    /// Nothing is highlighted until the user asks for a row; the first arrow
+    /// press in either direction lands on the top row.
+    func test_moveDown_fromNoSelection_selectsFirstRow() {
+        XCTAssertEqual(QuickCopySelection.moved(from: nil, by: 1, count: 3), 0)
+    }
+
+    func test_moveUp_fromNoSelection_selectsFirstRow() {
+        XCTAssertEqual(QuickCopySelection.moved(from: nil, by: -1, count: 3), 0)
+    }
+
+    func test_move_fromNoSelection_withNoResults_staysUnselected() {
+        XCTAssertNil(QuickCopySelection.moved(from: nil, by: 1, count: 0))
+    }
+
     // MARK: Result changes
 
     func test_clamped_pullsIndexInsideShrunkList() {

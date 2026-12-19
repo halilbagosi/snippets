@@ -502,7 +502,7 @@ private struct OnboardingDesktop: View {
     /// then cut to the panel's rounded shape, so nothing of the real desktop
     /// shows at its corners, and the shadow is drawn here. Change the
     /// wallpaper, the window frame or the gallery shot and these need retaking.
-    private static let panelFrame = CGRect(x: 1047, y: 37, width: 340, height: 420)
+    private static let panelFrame = CGRect(x: 1037, y: 37, width: 360, height: 440)
     private static let accentDissolve: Animation = .easeInOut(duration: 0.45)
     /// The agent session drawn over the window on the agents page.
     private static let terminalFrame = CGRect(x: 660, y: 330, width: 760, height: 470)
