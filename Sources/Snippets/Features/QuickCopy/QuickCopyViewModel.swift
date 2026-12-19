@@ -24,7 +24,13 @@ final class QuickCopyViewModel {
     }
 
     private(set) var sections: [QuickCopyResults.Section<Snippet>] = []
-    private(set) var selectedIndex: Int = 0
+    /// The highlighted row, or nil when nothing is highlighted.
+    ///
+    /// Nil is the resting state: a panel opened to browse must not present
+    /// its first row as already chosen. A highlight appears when the user
+    /// presses an arrow key, points at a row, or types a query (whose top hit
+    /// is then what ⏎ copies).
+    private(set) var selectedIndex: Int?
 
     /// A clipboard capture awaiting a Save/Dismiss decision, or nil.
     /// At most one exists — a newer capture replaces an older one.
@@ -50,7 +56,7 @@ final class QuickCopyViewModel {
 
     var selectedSnippet: Snippet? {
         let results = flatResults
-        guard results.indices.contains(selectedIndex) else { return nil }
+        guard let selectedIndex, results.indices.contains(selectedIndex) else { return nil }
         return results[selectedIndex]
     }
 
@@ -62,10 +68,23 @@ final class QuickCopyViewModel {
         rebuild(resettingSelection: false)
     }
 
+    /// Re-read the store and drop any highlight left from the last time the
+    /// panel was open: a reopened panel starts as a browse list again (or on
+    /// the top hit, if a query is still typed).
+    func prepareForOpen() {
+        let descriptor = FetchDescriptor<Snippet>(predicate: #Predicate { $0.deletedAt == nil })
+        allSnippets = (try? context.fetch(descriptor)) ?? []
+        rebuild(resettingSelection: true)
+    }
+
     func move(by delta: Int) {
         selectedIndex = QuickCopySelection.moved(
             from: selectedIndex, by: delta, count: flatResults.count
         )
+    }
+
+    func clearSelection() {
+        selectedIndex = nil
     }
 
     func select(_ snippet: Snippet) {
@@ -100,10 +119,16 @@ final class QuickCopyViewModel {
                 collectionNames: snippet.collections.filter { $0.deletedAt == nil }.map(\.name)
             )
         }
-        // A new query starts at the top; a background store change only pulls
-        // the existing highlight back into range.
-        selectedIndex = resettingSelection
-            ? 0
-            : QuickCopySelection.clamped(selectedIndex, count: flatResults.count)
+        let count = flatResults.count
+        if resettingSelection {
+            // A typed query asks for the best match, so its top hit is
+            // highlighted for ⏎; browsing a scope highlights nothing.
+            let isSearching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            selectedIndex = isSearching && count > 0 ? 0 : nil
+        } else if let selectedIndex {
+            // A background store change only pulls an existing highlight back
+            // into range; it never invents one.
+            self.selectedIndex = count > 0 ? QuickCopySelection.clamped(selectedIndex, count: count) : nil
+        }
     }
 }
