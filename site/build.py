@@ -60,9 +60,9 @@ AUTHOR = {"@type": "Person", "@id": f"{SITE_URL}/#author", "name": "Halil Bagosi
 
 # What the home page says to search engines and link previews. Keep the title
 # under ~60 characters and the description under ~160, or results cut them.
-HOME_TITLE = "Snippets — Free Code Snippet Manager for Mac"
-HOME_DESCRIPTION = ("A free code snippet manager for Mac. Save, search and live-preview the code "
-                    "you reuse, and share it with Claude Code, Cursor and other AI agents over MCP.")
+HOME_TITLE = "Snippets: Free Code Snippet Manager & Organizer for Mac"
+HOME_DESCRIPTION = ("A free code snippet manager and organizer for Mac. Save, search and live-preview "
+                    "the code you reuse, and share it with Claude Code, Codex and Cursor over MCP.")
 SOCIAL_IMAGE = ("media/social-card.png", 1200, 630,
                 "Snippets, the free code snippet manager for Mac, showing its gallery of snippets.")
 
@@ -127,6 +127,18 @@ PAGES = {
 # Guides, in the order the index and the home page list them:
 # slug -> (title, description, short name for cards, date first published).
 GUIDES = {
+    "organize-code-snippets-mac": (
+        "How to Organize Code Snippets on Mac",
+        "Turn scattered gists, notes and repos into one searchable code library: collections, "
+        "language filters, favorites and menu bar copy in a free Mac snippet manager.",
+        "Organize your code snippets",
+        "2026-12-20"),
+    "agentic-coding-mac": (
+        "Agentic Coding on macOS: Claude Code, Codex and Your Snippets",
+        "Set up agentic coding on your Mac so Claude Code, Codex, Cursor or Copilot reuse your "
+        "proven code from a local snippet library over MCP, instead of rewriting it.",
+        "Agentic coding on macOS",
+        "2026-12-20"),
     "mcp-code-snippets": (
         "Share Code Snippets with Claude Code, Codex and Cursor (MCP)",
         "Connect your code snippet library to Claude Code, Codex, Copilot, Cursor or Gemini CLI "
@@ -153,8 +165,8 @@ GUIDES = {
         "2026-12-08"),
 }
 GUIDES_INDEX = ("Guides · Snippets, the Code Snippet Manager for Mac",
-                "How to get more out of Snippets: share snippets with AI agents over MCP, and "
-                "live-preview shaders, SwiftUI views and React components.")
+                "How to organize code snippets on Mac, set up agentic coding with Claude Code and "
+                "Codex, and live-preview shaders, SwiftUI views and React components.")
 
 NOT_FOUND = ("Page not found · Snippets", "This page doesn't exist.", """<p class="eyebrow reveal">// 404</p>
 <h1 class="headline reveal">Nothing here.</h1>
@@ -293,7 +305,7 @@ def home_data(version: str):
          "image": f"{SITE_URL}/icon-light.png",
          "screenshot": [f"{SITE_URL}/media/gallery-light.webp", f"{SITE_URL}/media/gallery-dark.webp"],
          "featureList": [
-             "Save, organize and search reusable code snippets",
+             "Save, organize and search reusable code snippets in nested collections",
              "Live previews for HTML, CSS, JavaScript, TypeScript, React, GLSL, Metal and Swift",
              "MCP server for Claude Code, Codex, Copilot, Cursor and other AI agents",
              "Efficiency ratings with Claude Code or Gemini CLI",
@@ -368,8 +380,8 @@ def guides_index() -> tuple[str, dict]:
     body = ("""<p class="eyebrow reveal">// guides</p>
 <h1 class="headline reveal">Guides</h1>
 <p class="lede reveal">How to get more out of Snippets, the free code snippet manager for Mac:
-hand your library to AI agents, and watch shaders, SwiftUI views and React components run
-right next to their source.</p>
+organize the code you reuse, hand your library to AI agents, and watch shaders, SwiftUI views
+and React components run right next to their source.</p>
 
 """ + guide_cards("../", GUIDES))
     data = {"@context": "https://schema.org", "@graph": [

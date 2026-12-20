@@ -1,0 +1,93 @@
+<h1 class="headline reveal">Agentic coding on macOS: give your agent code you trust</h1>
+<p class="lede reveal">Coding agents like Claude Code, Codex, Cursor and GitHub Copilot write and
+edit whole features for you. They are only as good as the context you give them. Here is how to
+set up agentic coding on your Mac so the agent reuses your proven code instead of reinventing
+it.</p>
+
+<h2>What agentic coding looks like on a Mac</h2>
+<p>In agentic coding you describe the change, and an AI agent reads your project, edits files,
+runs commands and checks its own work. On macOS the agents come in two shapes:</p>
+<ul>
+  <li><strong>Terminal agents</strong>: Claude Code, Codex and Gemini CLI run in Terminal or
+  any shell, next to your editor of choice, Xcode included.</li>
+  <li><strong>Editor agents</strong>: Cursor, GitHub Copilot in VS Code, Windsurf and Zed build
+  the agent into the editor.</li>
+</ul>
+<p>All of them speak the <a href="https://modelcontextprotocol.io">Model Context Protocol</a>
+(MCP), the standard way to give an agent extra tools. That is where most of the leverage
+is.</p>
+
+<h2>The problem: agents start from zero every time</h2>
+<p>Ask an agent for a debounce, a retry wrapper or a glass card style, and it writes a fresh one,
+in a slightly different shape each time. Your own version, the one with the edge case fixed
+and the naming your codebase uses, sits in an old project where the agent can’t see it.
+Instruction files such as <code>CLAUDE.md</code> and <code>AGENTS.md</code> help with rules
+and conventions, but they are the wrong place for a library of code.</p>
+
+<h2>Give the agent your snippet library over MCP</h2>
+<p>Snippets is a free code snippet manager for Mac with a built-in MCP server. Connect it once,
+and every agent you use can search your library and use what is there:</p>
+<ul>
+  <li>“Use my debounce snippet in <code>SearchField.tsx</code>.” The agent finds it and pastes
+  it, along with any helper snippets it depends on, in the right order.</li>
+  <li>“Which snippets do I have for networking?” The agent lists them, by collection.</li>
+  <li>“Save this function as a snippet.” The agent saves exactly the code you point at, with a
+  title, its language and a one-line description.</li>
+</ul>
+<p>For Claude Code, one command connects it:</p>
+<pre><code>claude mcp add --scope user snippets -- '/Applications/Snippets.app/Contents/MacOS/Snippets' --mcp-stdio</code></pre>
+<p>Codex, Copilot, Cursor, Gemini CLI and the rest are just as quick. Snippets copies the right
+command or configuration for each one under <strong>Settings ▸ Agents ▸ Copy Setup</strong>,
+and the <a href="../mcp-code-snippets/">MCP setup guide</a> lists them all.</p>
+
+<h2>Keep the agent on a short leash</h2>
+<p>An agent with access to your code should only be able to do what you allow:</p>
+<ul>
+  <li>Agent access is off until you turn it on, and read-only until you also allow edits.</li>
+  <li>There is no delete tool: an agent can never remove a snippet.</li>
+  <li>If an agent changes a snippet’s code, its live preview asks for your approval again
+  before it runs.</li>
+  <li>Agents reach Snippets through a local socket that only your user account can open.
+  Nothing goes over the network.</li>
+</ul>
+
+<h2>Let the agent review your code, too</h2>
+<p>Agents are good critics. In Snippets you can rate any snippet’s efficiency with Claude Code
+or Gemini CLI: the agent runs headless, with its tools and MCP servers switched off, scores the
+code, explains what slows it down and suggests fixes. Keep a fix as a new config with one
+click, and your original stays put.</p>
+
+<h2>See what the agent wrote, running</h2>
+<p>Code an agent writes still needs a human look. Snippets previews web code, shaders and Swift
+right next to the source: React and HTML render in a live view, GLSL and Metal shaders run on
+the GPU, and SwiftUI <code>#Preview</code> blocks compile with the Xcode you already have, no
+project needed. When an agent saves a snippet, you can watch it run before it goes anywhere
+near your app.</p>
+
+<h2>A workflow that compounds</h2>
+<ol>
+  <li>Work with your agent as usual.</li>
+  <li>When it writes something worth keeping, say “save this as a snippet”.</li>
+  <li>Next time, in any project and with any agent, say “use my … snippet”.</li>
+</ol>
+<p>Every good piece of code you keep makes the next session faster, and keeps your projects
+consistent no matter which agent you use that day.</p>
+
+<h2>Common questions</h2>
+<div class="faq">
+<details>
+  <summary>Which AI coding agents work with Snippets?</summary>
+  <p>Any agent that can launch an MCP server: Claude Code, Codex, GitHub Copilot in VS Code,
+  Cursor, Gemini CLI, Windsurf, Claude Desktop and Zed, among others.</p>
+</details>
+<details>
+  <summary>Does my code leave my Mac?</summary>
+  <p>Snippets itself sends your library nowhere. The snippets an agent reads go wherever that
+  agent sends its context, usually its AI provider, just like the rest of your project.</p>
+</details>
+<details>
+  <summary>Do I need to pay for Snippets?</summary>
+  <p>No. Snippets and its MCP server are free, at home and at work. It needs macOS 26 or
+  later.</p>
+</details>
+</div>

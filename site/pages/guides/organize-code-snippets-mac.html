@@ -1,0 +1,90 @@
+<h1 class="headline reveal">How to organize code snippets on your Mac</h1>
+<p class="lede reveal">Most reusable code lives in a mess of old repositories, gists, notes and
+chat history. A code organizer built for snippets turns that into one library you can search in
+a keystroke. Here is a setup that stays tidy, using Snippets, a free code snippet manager for
+Mac.</p>
+
+<p>The goal is simple: any piece of code you have written twice should take seconds to find the
+third time. That takes three things: one place for everything, a structure light enough that you
+keep using it, and search that finds code by what it does, not by where you put it.</p>
+
+<h2>1. Put everything in one library</h2>
+<p>Start by collecting what you already have. Paste code into a new snippet and Snippets
+recognizes the language for you, so you don’t have to pick it from a list. Give each snippet a
+short title that says what the code does (“Debounce”, “Retry with backoff”, “Glass card”) and a
+one-line description. Titles and descriptions are what you, and your AI agents, will search
+for later.</p>
+<p>To catch new code as you go, turn on <strong>Offer to Save Copied Code</strong> in
+<strong>Settings ▸ Preferences</strong>. When you copy something that looks like code in
+another app, Snippets offers to keep it. It ignores anything password managers mark as private,
+and it saves nothing unless you say so.</p>
+
+<h2>2. Group by project or topic with collections</h2>
+<p>Collections are folders for snippets, and they nest, so you can mirror how you think about
+your code:</p>
+<ul>
+  <li><strong>By topic</strong>: Networking, Animation, Shaders, Utilities.</li>
+  <li><strong>By project</strong>: one collection per app or client, with subcollections for
+  its parts.</li>
+  <li><strong>By platform</strong>: Web, SwiftUI, Metal.</li>
+</ul>
+<p>Keep the tree shallow. Two levels is usually enough, because search and filters do the rest
+of the work.</p>
+
+<h2>3. Let language filters and search do the sorting</h2>
+<p>You don’t need a collection per language. Every snippet already knows its language, and one
+tap on a language filters the gallery to it. Filters combine: pick a collection, a language and
+your favorites, then type a search on top. Search looks through titles, descriptions and the
+code itself, so you can find a snippet by a function name you remember from inside it.</p>
+
+<h2>4. Star the snippets you use every day</h2>
+<p>Favorites are the short list. Star the handful of snippets you reach for constantly, and
+they are one click away in the gallery and in the menu bar.</p>
+
+<h2>5. Copy without leaving your editor</h2>
+<p>An organized library only helps if reaching it is faster than rewriting the code. Click the
+scissors in the menu bar, type a few letters and press ⏎: the snippet is on your clipboard and
+you never left your editor. ⌘1–⌘4 switch between Favorites, Frequent, Recent and All.</p>
+
+<h2>6. Keep related code together with connections</h2>
+<p>Real snippets depend on each other: a component uses a hook, a shader uses a noise
+function. Instead of pasting the helper into every snippet that needs it, save it once and
+<strong>connect</strong> it. Connected helpers preview together with the snippet, and when an
+AI agent uses the snippet, it gets the helpers too, in the right order.</p>
+
+<h2>7. Keep notes, screenshots and recordings with the code</h2>
+<p>Attach images and videos to a snippet: what the animation looks like, where the button style
+is used, the bug a workaround fixes. For web code, shaders and SwiftUI views you often don’t
+need a screenshot at all, because the snippet previews live next to its source.</p>
+
+<h2>8. Back it up, and clean up without fear</h2>
+<p>Deleted snippets go to Trash first, so pruning old code is safe. To back up your library or
+move it to another Mac, choose <strong>File ▸ Export Library…</strong> (⇧⌘E): every snippet,
+with its collections, connections and media, goes into one <code>.snippets</code> file.</p>
+
+<h2>Let your AI agent use the library too</h2>
+<p>If you code with Claude Code, Codex, Cursor or GitHub Copilot, the same library can serve
+them over MCP. The agent searches your snippets and pastes the version you trust instead of
+writing a new one, and it can save new snippets into the right collection when you ask. See
+<a href="../mcp-code-snippets/">how to share your snippets with AI agents</a> and
+<a href="../agentic-coding-mac/">agentic coding on Mac</a>.</p>
+
+<h2>Common questions</h2>
+<div class="faq">
+<details>
+  <summary>What is the best way to organize code snippets?</summary>
+  <p>Keep them in one searchable library, grouped into a few shallow collections by topic or
+  project. Give every snippet a title that says what it does, and rely on language filters and
+  full-text search instead of deep folder trees.</p>
+</details>
+<details>
+  <summary>Is Snippets free?</summary>
+  <p>Yes. Snippets is free for personal and commercial use, with no account and no tracking.
+  It needs macOS 26 or later.</p>
+</details>
+<details>
+  <summary>Where are my snippets stored?</summary>
+  <p>On your Mac. Snippets has no cloud service and sends your library nowhere. Export it to a
+  <code>.snippets</code> file whenever you want a backup.</p>
+</details>
+</div>
